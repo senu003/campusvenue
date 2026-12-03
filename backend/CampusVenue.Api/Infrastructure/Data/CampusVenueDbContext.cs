@@ -22,6 +22,10 @@ public class CampusVenueDbContext : IdentityDbContext<ApplicationUser, Applicati
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Venue> Venues => Set<Venue>();
     public DbSet<VenueManager> VenueManagers => Set<VenueManager>();
+    public DbSet<EquipmentType> EquipmentTypes => Set<EquipmentType>();
+    public DbSet<VenueEquipment> VenueEquipments => Set<VenueEquipment>();
+    public DbSet<AccessibilityFeature> AccessibilityFeatures => Set<AccessibilityFeature>();
+    public DbSet<VenueAccessibilityFeature> VenueAccessibilityFeatures => Set<VenueAccessibilityFeature>();
     public DbSet<VenueCalendarCoverage> VenueCalendarCoverages => Set<VenueCalendarCoverage>();
     public DbSet<VenueCalendarBlock> VenueCalendarBlocks => Set<VenueCalendarBlock>();
     public DbSet<VenueBookingRequest> VenueBookingRequests => Set<VenueBookingRequest>();
@@ -216,6 +220,102 @@ public class CampusVenueDbContext : IdentityDbContext<ApplicationUser, Applicati
                 .OnDelete(DeleteBehavior.Cascade);
 
             b.HasIndex(vm => vm.UserId).HasDatabaseName("ix_venue_managers_user_id");
+        });
+
+        modelBuilder.Entity<EquipmentType>(b =>
+        {
+            b.ToTable("equipment_types");
+            b.HasKey(x => x.Id).HasName("pk_equipment_types");
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.Code).HasColumnName("code").HasMaxLength(50).IsRequired();
+            b.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
+            b.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true).IsRequired();
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+
+            b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_equipment_types_code");
+            b.HasIndex(x => x.IsActive).HasDatabaseName("ix_equipment_types_is_active");
+        });
+
+        modelBuilder.Entity<VenueEquipment>(b =>
+        {
+            b.ToTable("venue_equipment", t =>
+            {
+                t.HasCheckConstraint("ck_venue_equipment_quantity_positive", "quantity > 0");
+            });
+
+            b.HasKey(x => x.Id).HasName("pk_venue_equipment");
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.VenueId).HasColumnName("venue_id").IsRequired();
+            b.Property(x => x.EquipmentTypeId).HasColumnName("equipment_type_id").IsRequired();
+            b.Property(x => x.Quantity).HasColumnName("quantity").IsRequired();
+            b.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+            b.Property(x => x.AssignedAtUtc).HasColumnName("assigned_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+
+            b.HasOne(x => x.Venue)
+                .WithMany(v => v.Equipments)
+                .HasForeignKey(x => x.VenueId)
+                .HasConstraintName("fk_venue_equipment_venues_venue_id")
+                .OnDelete(DeleteBehavior.Cascade);
+
+            b.HasOne(x => x.EquipmentType)
+                .WithMany(et => et.VenueEquipments)
+                .HasForeignKey(x => x.EquipmentTypeId)
+                .HasConstraintName("fk_venue_equipment_equipment_type_id")
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasIndex(x => new { x.VenueId, x.EquipmentTypeId })
+                .IsUnique()
+                .HasDatabaseName("ux_venue_equipment_venue_equipment_type");
+            b.HasIndex(x => x.EquipmentTypeId).HasDatabaseName("ix_venue_equipment_equipment_type_id");
+        });
+
+        modelBuilder.Entity<AccessibilityFeature>(b =>
+        {
+            b.ToTable("accessibility_features");
+            b.HasKey(x => x.Id).HasName("pk_accessibility_features");
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.Code).HasColumnName("code").HasMaxLength(50).IsRequired();
+            b.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
+            b.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true).IsRequired();
+            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+
+            b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_accessibility_features_code");
+            b.HasIndex(x => x.IsActive).HasDatabaseName("ix_accessibility_features_is_active");
+        });
+
+        modelBuilder.Entity<VenueAccessibilityFeature>(b =>
+        {
+            b.ToTable("venue_accessibility_features");
+
+            b.HasKey(x => x.Id).HasName("pk_venue_accessibility_features");
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.VenueId).HasColumnName("venue_id").IsRequired();
+            b.Property(x => x.AccessibilityFeatureId).HasColumnName("accessibility_feature_id").IsRequired();
+            b.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(500);
+            b.Property(x => x.AssignedAtUtc).HasColumnName("assigned_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+            b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+
+            b.HasOne(x => x.Venue)
+                .WithMany(v => v.AccessibilityFeatures)
+                .HasForeignKey(x => x.VenueId)
+                .HasConstraintName("fk_venue_accessibility_features_venues_venue_id")
+                .OnDelete(DeleteBehavior.Cascade);
+
+            b.HasOne(x => x.AccessibilityFeature)
+                .WithMany(af => af.VenueAccessibilityFeatures)
+                .HasForeignKey(x => x.AccessibilityFeatureId)
+                .HasConstraintName("fk_venue_accessibility_features_feature_id")
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasIndex(x => new { x.VenueId, x.AccessibilityFeatureId })
+                .IsUnique()
+                .HasDatabaseName("ux_venue_accessibility_features_venue_feature");
+            b.HasIndex(x => x.AccessibilityFeatureId).HasDatabaseName("ix_venue_accessibility_features_accessibility_feature_id");
         });
 
         modelBuilder.Entity<VenueCalendarCoverage>(b =>

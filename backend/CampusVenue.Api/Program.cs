@@ -8,6 +8,7 @@ using CampusVenue.Api.Infrastructure.Middleware;
 using CampusVenue.Api.Modules.Facilities.Features.Availability;
 using CampusVenue.Api.Modules.Facilities.Features.Buildings;
 using CampusVenue.Api.Modules.Facilities.Features.Calendar;
+using CampusVenue.Api.Modules.Facilities.Features.Capabilities;
 using CampusVenue.Api.Modules.Facilities.Features.Venues;
 using CampusVenue.Api.Modules.Facilities.Services;
 using CampusVenue.Api.Modules.Reservations.Features.BookingRequests;
@@ -234,6 +235,7 @@ builder.Services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<DevMailb
 
 // 14. Facilities & Availability Services
 builder.Services.AddScoped<AvailabilityService>();
+builder.Services.AddScoped<FacilitiesAuthorizationService>();
 
 // 15. Reservations Services
 builder.Services.AddScoped<BookingConfirmationService>();
@@ -304,6 +306,9 @@ app.MapTwoFactorEndpoints();
 app.MapUserDirectoryEndpoints();
 app.MapVenueEndpoints();
 app.MapBuildingEndpoints();
+app.MapEquipmentCatalogEndpoints();
+app.MapAccessibilityCatalogEndpoints();
+app.MapVenueCapabilitiesEndpoints();
 app.MapCalendarEndpoints();
 app.MapAvailabilityEndpoints();
 app.MapBookingRequestEndpoints();

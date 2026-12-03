@@ -92,4 +92,6 @@ public class Venue
     public ICollection<VenueManager> Managers { get; set; } = new List<VenueManager>();
     public ICollection<VenueCalendarCoverage> CalendarCoverages { get; set; } = new List<VenueCalendarCoverage>();
     public ICollection<VenueCalendarBlock> CalendarBlocks { get; set; } = new List<VenueCalendarBlock>();
+    public ICollection<VenueEquipment> Equipments { get; set; } = new List<VenueEquipment>();
+    public ICollection<VenueAccessibilityFeature> AccessibilityFeatures { get; set; } = new List<VenueAccessibilityFeature>();
 }

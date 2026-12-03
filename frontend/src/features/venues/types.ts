@@ -27,6 +27,103 @@ export interface VenueDto {
   buildingId?: string | null;
   buildingName?: string | null;
   buildingCode?: string | null;
+  equipment?: VenueEquipmentDto[];
+  accessibilityFeatures?: VenueAccessibilityFeatureDto[];
+}
+
+export interface EquipmentTypeDto {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  isActive: boolean;
+  assignedVenueCount: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface CreateEquipmentTypePayload {
+  name: string;
+  code: string;
+  description?: string | null;
+}
+
+export interface UpdateEquipmentTypePayload {
+  name: string;
+  code: string;
+  description?: string | null;
+  isActive: boolean;
+}
+
+export interface AccessibilityFeatureDto {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  isActive: boolean;
+  assignedVenueCount: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface CreateAccessibilityFeaturePayload {
+  name: string;
+  code: string;
+  description?: string | null;
+}
+
+export interface UpdateAccessibilityFeaturePayload {
+  name: string;
+  code: string;
+  description?: string | null;
+  isActive: boolean;
+}
+
+export interface VenueEquipmentDto {
+  id: string;
+  equipmentTypeId: string;
+  name: string;
+  code: string;
+  description: string | null;
+  isActive: boolean;
+  quantity: number;
+  notes: string | null;
+  assignedAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface VenueAccessibilityFeatureDto {
+  id: string;
+  accessibilityFeatureId: string;
+  name: string;
+  code: string;
+  description: string | null;
+  isActive: boolean;
+  notes: string | null;
+  assignedAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface VenueCapabilitiesDto {
+  venueId: string;
+  equipment: VenueEquipmentDto[];
+  accessibilityFeatures: VenueAccessibilityFeatureDto[];
+}
+
+export interface VenueEquipmentAssignmentItem {
+  equipmentTypeId: string;
+  quantity: number;
+  notes?: string | null;
+}
+
+export interface VenueAccessibilityAssignmentItem {
+  accessibilityFeatureId: string;
+  notes?: string | null;
+}
+
+export interface ReplaceVenueCapabilitiesPayload {
+  equipment: VenueEquipmentAssignmentItem[];
+  accessibilityFeatures: VenueAccessibilityAssignmentItem[];
 }
 
 export interface BuildingDto {

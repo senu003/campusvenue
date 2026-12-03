@@ -21,7 +21,8 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
 | **Phase 1C.2** | **Space Requests & Approvals Workflow** | **Completed & Verified** | Eligible slot booking request submission, venue & welfare approver state machines, transactional outbox email delivery |
 | **Phase 1C.3** | **Booking Confirmation & PostgreSQL Overlap Constraints** | **Completed & Verified** | Coordinator approval conditions acceptance, PostgreSQL btree_gist exclusion constraints for zero double-booking |
 | **Phase 2.1** | **Building Directory and Venue Assignment** | **Completed & Verified** | Building entity with unique code, nullable building reference on Venue, backward-compatible migration, admin UI for building CRUD & assignment, catalog building filter & badges |
-| **Phase 2.2+** | **Reservable Spaces Details & Media** | *Planned* | Space catalog, capacities, audio-visual equipment, accessibility tags, photo galleries |
+| **Phase 2.2.1** | **Structured Venue Capabilities (Equipment & Accessibility)** | **Implemented (Pending PG Test Run)** | Normalized `EquipmentType`, `VenueEquipment`, `AccessibilityFeature`, `VenueAccessibilityFeature` entities, `FacilitiesAuthorizationService`, catalog & idempotent capability endpoints, `VenueCapabilitiesPanel` & `VenueCapabilitiesEditor` |
+| **Phase 2.2.2+** | **Reservable Spaces Media & Photo Galleries** | *Planned* | Space photo galleries, floor plans, rich media metadata |
 | **Phase 3** | **Availability Calendar & Constraints** | *Planned* | Timetable blockouts, setup/teardown buffers, maintenance windows, interval math |
 | **Phase 4** | Coordinator Space Requests & Approvals | *Planned* | Reservation workflows, approval state machine, notifications, conflict prevention |
 | **Phase 5** | Explainable Hall Recommendations | *Planned* | Rule-based recommendation engine, score explanations, capacity fit, equipment match |
@@ -273,6 +274,23 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
     - 7 dedicated frontend component tests in `VenuesScreen.test.tsx` (62 total frontend tests passing).
     - Scope strictly limited to buildings and venue assignment; equipment, accessibility tags, and photo galleries deferred to subsequent Phase 2 slices.
 
+#### Phase 2.2.1: Structured Venue Capabilities — Equipment and Accessibility (Implemented — Pending PG Integration Test Execution)
+- **Business Objective**: Model reusable equipment and accessibility catalogs and structured per-venue assignments (with positive equipment quantities and active/inactive catalog lifecycle) using normalized relational tables, centralized Facilities authorization, atomic idempotent replacement APIs, and modular React capability components.
+- **Vertical Slice Scope**:
+  - **Backend**:
+    - Normalized domain entities: `EquipmentType`, `VenueEquipment`, `AccessibilityFeature`, `VenueAccessibilityFeature` with UUID keys, normalized unique uppercase catalog codes, composite uniqueness constraints, positive quantity check constraint, and UTC timestamps.
+    - Forward-only EF Core migration `20261203124027_AddStructuredVenueCapabilities` and updated model snapshot.
+    - Centralized `FacilitiesAuthorizationService` shared across `VenueEndpoints`, `CalendarEndpoints`, and `VenueCapabilitiesEndpoints` (`UniversityAdminWithMfa` for catalogs and all venues; assigned `FacilityAdmin` for scoped venues).
+    - Catalog endpoints (`/api/equipment-types`, `/api/accessibility-features`) with safe deletion (`409 Conflict` when referenced by venues; `IsActive` deactivation support).
+    - Venue capability endpoints (`GET /api/venues/{id}/capabilities`, `PUT /api/venues/{id}/capabilities` atomic idempotent replacement, `POST/PUT/DELETE /api/venues/{id}/equipment`, `POST/DELETE /api/venues/{id}/accessibility-features`), and updated `VenueDto` responses across `/api/venues` endpoints.
+  - **Frontend**:
+    - Extended `frontend/src/features/venues/types.ts` and `api.ts` with capability contracts and typed CSRF-protected client helpers.
+    - Reusable `VenueCapabilitiesPanel.tsx` (compact and detailed views, equipment quantities, accessibility badges, loading/error/empty states).
+    - Reusable `VenueCapabilitiesEditor.tsx` and `CapabilitiesCatalogSection.tsx` integrated cleanly into `VenuesScreen.tsx` Management -> Capabilities subview.
+  - **Tests & Verification**:
+    - Added 8 PostgreSQL integration tests in `VenueCapabilitiesIntegrationTests.cs` (compilation verified via Release build; execution pending Docker Desktop / PostgreSQL container startup).
+    - Added 5 Vitest component tests in `VenueCapabilities.test.tsx` (67 total frontend tests passing, along with `typecheck`, `lint`, and production `build`).
+
 ---
 
-*(Phases 2.2 through 13 continue as previously defined in the master roadmap).*
+*(Phases 2.2.2 through 13 continue as previously defined in the master roadmap).*

@@ -1,9 +1,6 @@
-using System.Security.Claims;
-using CampusVenue.Api.Common;
 using CampusVenue.Api.Infrastructure.Data;
 using CampusVenue.Api.Modules.Facilities.Domain;
-using CampusVenue.Api.Modules.Identity.Domain;
-using Microsoft.AspNetCore.Authorization;
+using CampusVenue.Api.Modules.Facilities.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace CampusVenue.Api.Modules.Facilities.Features.Calendar;
@@ -60,7 +57,7 @@ public static class CalendarEndpoints
             CreateCoverageRequest request,
             CampusVenueDbContext dbContext,
             HttpContext httpContext,
-            IAuthorizationService authorizationService) =>
+            FacilitiesAuthorizationService facilitiesAuth) =>
         {
             var venue = await dbContext.Venues.FindAsync(venueId);
             if (venue == null)
@@ -68,7 +65,7 @@ public static class CalendarEndpoints
                 return Results.NotFound(new { message = $"Venue with ID '{venueId}' was not found." });
             }
 
-            if (!await CanManageVenueCalendarAsync(httpContext.User, venueId, dbContext, authorizationService))
+            if (!await facilitiesAuth.CanManageVenueAsync(httpContext.User, venueId))
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status403Forbidden,
@@ -83,7 +80,7 @@ public static class CalendarEndpoints
             if (request.CoversToUtc <= request.CoversFromUtc)
                 return Results.BadRequest(new { message = "CoversToUtc must be after CoversFromUtc." });
 
-            var currentUserId = GetCurrentUserId(httpContext.User);
+            var currentUserId = FacilitiesAuthorizationService.GetCurrentUserId(httpContext.User);
             if (currentUserId == null)
                 return Results.Unauthorized();
 
@@ -188,7 +185,7 @@ public static class CalendarEndpoints
             CreateBlockRequest request,
             CampusVenueDbContext dbContext,
             HttpContext httpContext,
-            IAuthorizationService authorizationService) =>
+            FacilitiesAuthorizationService facilitiesAuth) =>
         {
             var venue = await dbContext.Venues.FindAsync(venueId);
             if (venue == null)
@@ -196,7 +193,7 @@ public static class CalendarEndpoints
                 return Results.NotFound(new { message = $"Venue with ID '{venueId}' was not found." });
             }
 
-            if (!await CanManageVenueCalendarAsync(httpContext.User, venueId, dbContext, authorizationService))
+            if (!await facilitiesAuth.CanManageVenueAsync(httpContext.User, venueId))
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status403Forbidden,
@@ -214,7 +211,7 @@ public static class CalendarEndpoints
             if (request.EndUtc <= request.StartUtc)
                 return Results.BadRequest(new { message = "EndUtc must be after StartUtc." });
 
-            var currentUserId = GetCurrentUserId(httpContext.User);
+            var currentUserId = FacilitiesAuthorizationService.GetCurrentUserId(httpContext.User);
             if (currentUserId == null)
                 return Results.Unauthorized();
 
@@ -268,7 +265,7 @@ public static class CalendarEndpoints
             Guid blockId,
             CampusVenueDbContext dbContext,
             HttpContext httpContext,
-            IAuthorizationService authorizationService) =>
+            FacilitiesAuthorizationService facilitiesAuth) =>
         {
             var block = await dbContext.VenueCalendarBlocks
                 .FirstOrDefaultAsync(b => b.Id == blockId && b.VenueId == venueId);
@@ -278,7 +275,7 @@ public static class CalendarEndpoints
                 return Results.NotFound(new { message = "Calendar block not found." });
             }
 
-            if (!await CanManageVenueCalendarAsync(httpContext.User, venueId, dbContext, authorizationService))
+            if (!await facilitiesAuth.CanManageVenueAsync(httpContext.User, venueId))
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status403Forbidden,
@@ -309,43 +306,5 @@ public static class CalendarEndpoints
         .Produces(StatusCodes.Status404NotFound);
 
         return app;
-    }
-
-    private static async Task<bool> CanManageVenueCalendarAsync(
-        ClaimsPrincipal user,
-        Guid venueId,
-        CampusVenueDbContext dbContext,
-        IAuthorizationService authorizationService)
-    {
-        // 1. UniversityAdmin with completed MFA has university-wide governance (evaluated via standard policy)
-        var authResult = await authorizationService.AuthorizeAsync(user, AuthorizationPolicies.UniversityAdminWithMfa);
-        if (authResult.Succeeded)
-        {
-            return true;
-        }
-
-        // 2. FacilityAdmin must be assigned to this specific venue
-        if (user.IsInRole(CampusRoles.FacilityAdmin))
-        {
-            var currentUserId = GetCurrentUserId(user);
-            if (currentUserId.HasValue)
-            {
-                var isManager = await dbContext.VenueManagers
-                    .AnyAsync(vm => vm.VenueId == venueId && vm.UserId == currentUserId.Value);
-
-                if (isManager)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private static Guid? GetCurrentUserId(ClaimsPrincipal user)
-    {
-        var idStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        return Guid.TryParse(idStr, out var id) ? id : null;
     }
 }

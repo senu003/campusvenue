@@ -16,6 +16,16 @@ import type {
   CreateBuildingPayload,
   UpdateBuildingPayload,
   AssignVenueBuildingPayload,
+  EquipmentTypeDto,
+  CreateEquipmentTypePayload,
+  UpdateEquipmentTypePayload,
+  AccessibilityFeatureDto,
+  CreateAccessibilityFeaturePayload,
+  UpdateAccessibilityFeaturePayload,
+  VenueCapabilitiesDto,
+  ReplaceVenueCapabilitiesPayload,
+  VenueEquipmentDto,
+  VenueAccessibilityFeatureDto,
 } from './types';
 import { fetchAntiforgeryToken, getCachedAntiforgeryToken } from '../auth/api';
 
@@ -771,4 +781,218 @@ export async function assignVenueBuilding(
   }
 
   return response.json();
+}
+
+
+// ============================================================================
+// Phase 2.2.1: Structured Venue Capabilities (Equipment & Accessibility)
+// ============================================================================
+
+async function getAntiforgeryHeader(): Promise<string> {
+  let token = getCachedAntiforgeryToken();
+  if (!token) {
+    token = await fetchAntiforgeryToken();
+  }
+  return token;
+}
+
+async function parseErrorResponse(response: Response, fallbackMessage: string): Promise<string> {
+  const errorData = await response.json().catch(() => null);
+  if (errorData && typeof errorData === 'object') {
+    if ('message' in errorData && typeof errorData.message === 'string') {
+      return errorData.message;
+    }
+    if ('detail' in errorData && typeof errorData.detail === 'string') {
+      return errorData.detail;
+    }
+  }
+  return fallbackMessage;
+}
+
+async function requestJson<T>(
+  url: string,
+  options: {
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    body?: unknown;
+    forbiddenMessage?: string;
+    fallbackError: string;
+  }
+): Promise<T> {
+  const method = options.method ?? 'GET';
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+
+  if (method !== 'GET') {
+    headers['X-XSRF-TOKEN'] = await getAntiforgeryHeader();
+  }
+
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const response = await fetch(url, {
+    method,
+    headers,
+    credentials: 'include',
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+
+  if (response.status === 401) {
+    throw new VenueAuthError();
+  }
+
+  if (response.status === 403) {
+    const detail = await parseErrorResponse(
+      response,
+      options.forbiddenMessage ?? 'You are not authorized to perform this capability action.'
+    );
+    throw new VenueForbiddenError(detail);
+  }
+
+  if (!response.ok) {
+    const message = await parseErrorResponse(response, `${options.fallbackError} (HTTP ${response.status})`);
+    throw new Error(message);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return response.json();
+}
+
+export function fetchEquipmentTypes(includeInactive = false): Promise<EquipmentTypeDto[]> {
+  const query = includeInactive ? '?includeInactive=true' : '';
+  return requestJson<EquipmentTypeDto[]>(`/api/equipment-types${query}`, {
+    fallbackError: 'Failed to load equipment catalog',
+  });
+}
+
+export function createEquipmentType(payload: CreateEquipmentTypePayload): Promise<EquipmentTypeDto> {
+  return requestJson<EquipmentTypeDto>('/api/equipment-types', {
+    method: 'POST',
+    body: payload,
+    forbiddenMessage: 'UniversityAdmin role with completed MFA is required to manage the equipment catalog.',
+    fallbackError: 'Failed to create equipment type',
+  });
+}
+
+export function updateEquipmentType(
+  id: string,
+  payload: UpdateEquipmentTypePayload
+): Promise<EquipmentTypeDto> {
+  return requestJson<EquipmentTypeDto>(`/api/equipment-types/${id}`, {
+    method: 'PUT',
+    body: payload,
+    forbiddenMessage: 'UniversityAdmin role with completed MFA is required to manage the equipment catalog.',
+    fallbackError: 'Failed to update equipment type',
+  });
+}
+
+export function deleteEquipmentType(id: string): Promise<void> {
+  return requestJson<void>(`/api/equipment-types/${id}`, {
+    method: 'DELETE',
+    forbiddenMessage: 'UniversityAdmin role with completed MFA is required to manage the equipment catalog.',
+    fallbackError: 'Failed to delete equipment type',
+  });
+}
+
+export function fetchAccessibilityFeatures(includeInactive = false): Promise<AccessibilityFeatureDto[]> {
+  const query = includeInactive ? '?includeInactive=true' : '';
+  return requestJson<AccessibilityFeatureDto[]>(`/api/accessibility-features${query}`, {
+    fallbackError: 'Failed to load accessibility catalog',
+  });
+}
+
+export function createAccessibilityFeature(
+  payload: CreateAccessibilityFeaturePayload
+): Promise<AccessibilityFeatureDto> {
+  return requestJson<AccessibilityFeatureDto>('/api/accessibility-features', {
+    method: 'POST',
+    body: payload,
+    forbiddenMessage: 'UniversityAdmin role with completed MFA is required to manage the accessibility catalog.',
+    fallbackError: 'Failed to create accessibility feature',
+  });
+}
+
+export function updateAccessibilityFeature(
+  id: string,
+  payload: UpdateAccessibilityFeaturePayload
+): Promise<AccessibilityFeatureDto> {
+  return requestJson<AccessibilityFeatureDto>(`/api/accessibility-features/${id}`, {
+    method: 'PUT',
+    body: payload,
+    forbiddenMessage: 'UniversityAdmin role with completed MFA is required to manage the accessibility catalog.',
+    fallbackError: 'Failed to update accessibility feature',
+  });
+}
+
+export function deleteAccessibilityFeature(id: string): Promise<void> {
+  return requestJson<void>(`/api/accessibility-features/${id}`, {
+    method: 'DELETE',
+    forbiddenMessage: 'UniversityAdmin role with completed MFA is required to manage the accessibility catalog.',
+    fallbackError: 'Failed to delete accessibility feature',
+  });
+}
+
+export function fetchVenueCapabilities(venueId: string): Promise<VenueCapabilitiesDto> {
+  return requestJson<VenueCapabilitiesDto>(`/api/venues/${venueId}/capabilities`, {
+    fallbackError: 'Failed to load venue capabilities',
+  });
+}
+
+export function replaceVenueCapabilities(
+  venueId: string,
+  payload: ReplaceVenueCapabilitiesPayload
+): Promise<VenueDto> {
+  return requestJson<VenueDto>(`/api/venues/${venueId}/capabilities`, {
+    method: 'PUT',
+    body: payload,
+    forbiddenMessage: 'You are not authorized to update capabilities for this venue.',
+    fallbackError: 'Failed to update venue capabilities',
+  });
+}
+
+export function assignVenueEquipment(
+  venueId: string,
+  payload: { equipmentTypeId: string; quantity: number; notes?: string | null }
+): Promise<VenueEquipmentDto> {
+  return requestJson<VenueEquipmentDto>(`/api/venues/${venueId}/equipment`, {
+    method: 'POST',
+    body: payload,
+    forbiddenMessage: 'You are not authorized to assign equipment for this venue.',
+    fallbackError: 'Failed to assign venue equipment',
+  });
+}
+
+export function removeVenueEquipment(venueId: string, equipmentTypeId: string): Promise<void> {
+  return requestJson<void>(`/api/venues/${venueId}/equipment/${equipmentTypeId}`, {
+    method: 'DELETE',
+    forbiddenMessage: 'You are not authorized to remove equipment from this venue.',
+    fallbackError: 'Failed to remove venue equipment',
+  });
+}
+
+export function assignVenueAccessibilityFeature(
+  venueId: string,
+  payload: { accessibilityFeatureId: string; notes?: string | null }
+): Promise<VenueAccessibilityFeatureDto> {
+  return requestJson<VenueAccessibilityFeatureDto>(`/api/venues/${venueId}/accessibility-features`, {
+    method: 'POST',
+    body: payload,
+    forbiddenMessage: 'You are not authorized to assign accessibility features for this venue.',
+    fallbackError: 'Failed to assign accessibility feature',
+  });
+}
+
+export function removeVenueAccessibilityFeature(
+  venueId: string,
+  accessibilityFeatureId: string
+): Promise<void> {
+  return requestJson<void>(`/api/venues/${venueId}/accessibility-features/${accessibilityFeatureId}`, {
+    method: 'DELETE',
+    forbiddenMessage: 'You are not authorized to remove accessibility features from this venue.',
+    fallbackError: 'Failed to remove accessibility feature',
+  });
 }
