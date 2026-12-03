@@ -25,6 +25,57 @@ namespace CampusVenue.Api.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.AccessibilityFeature", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_accessibility_features");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_accessibility_features_code");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_accessibility_features_is_active");
+
+                    b.ToTable("accessibility_features", (string)null);
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.Building", b =>
                 {
                     b.Property<Guid>("Id")
@@ -60,6 +111,57 @@ namespace CampusVenue.Api.Migrations
                         .HasDatabaseName("ix_buildings_code");
 
                     b.ToTable("buildings", (string)null);
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.EquipmentType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_equipment_types");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_equipment_types_code");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_equipment_types_is_active");
+
+                    b.ToTable("equipment_types", (string)null);
                 });
 
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.Venue", b =>
@@ -171,6 +273,47 @@ namespace CampusVenue.Api.Migrations
 
                             t.HasCheckConstraint("ck_venues_setup_buffer_nonnegative", "default_setup_minutes >= 0");
                         });
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueAccessibilityFeature", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccessibilityFeatureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("accessibility_feature_id");
+
+                    b.Property<DateTime>("AssignedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at_utc");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid>("VenueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("venue_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_venue_accessibility_features");
+
+                    b.HasIndex("AccessibilityFeatureId")
+                        .HasDatabaseName("ix_venue_accessibility_features_accessibility_feature_id");
+
+                    b.HasIndex("VenueId", "AccessibilityFeatureId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_venue_accessibility_features_venue_feature");
+
+                    b.ToTable("venue_accessibility_features", (string)null);
                 });
 
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueCalendarBlock", b =>
@@ -286,6 +429,54 @@ namespace CampusVenue.Api.Migrations
                     b.ToTable("venue_calendar_coverages", null, t =>
                         {
                             t.HasCheckConstraint("ck_venue_calendar_coverages_dates", "covers_to_utc > covers_from_utc");
+                        });
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueEquipment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AssignedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at_utc");
+
+                    b.Property<Guid>("EquipmentTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("equipment_type_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid>("VenueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("venue_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_venue_equipment");
+
+                    b.HasIndex("EquipmentTypeId")
+                        .HasDatabaseName("ix_venue_equipment_equipment_type_id");
+
+                    b.HasIndex("VenueId", "EquipmentTypeId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_venue_equipment_venue_equipment_type");
+
+                    b.ToTable("venue_equipment", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_venue_equipment_quantity_positive", "quantity > 0");
                         });
                 });
 
@@ -889,6 +1080,27 @@ namespace CampusVenue.Api.Migrations
                     b.Navigation("Building");
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueAccessibilityFeature", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Facilities.Domain.AccessibilityFeature", "AccessibilityFeature")
+                        .WithMany("VenueAccessibilityFeatures")
+                        .HasForeignKey("AccessibilityFeatureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_venue_accessibility_features_feature_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Facilities.Domain.Venue", "Venue")
+                        .WithMany("AccessibilityFeatures")
+                        .HasForeignKey("VenueId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_venue_accessibility_features_venues_venue_id");
+
+                    b.Navigation("AccessibilityFeature");
+
+                    b.Navigation("Venue");
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueCalendarBlock", b =>
                 {
                     b.HasOne("CampusVenue.Api.Modules.Identity.Domain.ApplicationUser", "CreatedByUser")
@@ -929,6 +1141,27 @@ namespace CampusVenue.Api.Migrations
                     b.Navigation("Venue");
 
                     b.Navigation("VerifiedByUser");
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueEquipment", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Facilities.Domain.EquipmentType", "EquipmentType")
+                        .WithMany("VenueEquipments")
+                        .HasForeignKey("EquipmentTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_venue_equipment_equipment_type_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Facilities.Domain.Venue", "Venue")
+                        .WithMany("Equipments")
+                        .HasForeignKey("VenueId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_venue_equipment_venues_venue_id");
+
+                    b.Navigation("EquipmentType");
+
+                    b.Navigation("Venue");
                 });
 
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueManager", b =>
@@ -1104,16 +1337,30 @@ namespace CampusVenue.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.AccessibilityFeature", b =>
+                {
+                    b.Navigation("VenueAccessibilityFeatures");
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.Building", b =>
                 {
                     b.Navigation("Venues");
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.EquipmentType", b =>
+                {
+                    b.Navigation("VenueEquipments");
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.Venue", b =>
                 {
+                    b.Navigation("AccessibilityFeatures");
+
                     b.Navigation("CalendarBlocks");
 
                     b.Navigation("CalendarCoverages");
+
+                    b.Navigation("Equipments");
 
                     b.Navigation("Managers");
                 });

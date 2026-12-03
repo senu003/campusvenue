@@ -1,9 +1,8 @@
-using System.Security.Claims;
 using CampusVenue.Api.Common;
 using CampusVenue.Api.Infrastructure.Data;
 using CampusVenue.Api.Modules.Facilities.Domain;
+using CampusVenue.Api.Modules.Facilities.Services;
 using CampusVenue.Api.Modules.Identity.Domain;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,9 +20,7 @@ public static class VenueEndpoints
         {
             var isAdmin = httpContext.User.IsInRole(CampusRoles.UniversityAdmin);
             var query = dbContext.Venues
-                .Include(v => v.Building)
-                .Include(v => v.Managers)
-                    .ThenInclude(m => m.User)
+                .IncludeDetails()
                 .AsNoTracking();
 
             if (!isAdmin)
@@ -36,7 +33,7 @@ public static class VenueEndpoints
                 .ThenBy(v => v.Name)
                 .ToListAsync();
 
-            var dtos = venues.Select(MapToVenueDto).ToList();
+            var dtos = venues.Select(VenueMappingHelpers.MapToVenueDto).ToList();
 
             return Results.Ok(dtos);
         })
@@ -48,9 +45,7 @@ public static class VenueEndpoints
         group.MapGet("/{id:guid}", async (Guid id, CampusVenueDbContext dbContext) =>
         {
             var venue = await dbContext.Venues
-                .Include(v => v.Building)
-                .Include(v => v.Managers)
-                    .ThenInclude(m => m.User)
+                .IncludeDetails()
                 .AsNoTracking()
                 .FirstOrDefaultAsync(v => v.Id == id);
 
@@ -59,7 +54,7 @@ public static class VenueEndpoints
                 return Results.NotFound(new { message = $"Venue with ID '{id}' was not found." });
             }
 
-            var dto = MapToVenueDto(venue);
+            var dto = VenueMappingHelpers.MapToVenueDto(venue);
 
             return Results.Ok(dto);
         })
@@ -137,7 +132,7 @@ public static class VenueEndpoints
                 await dbContext.Entry(venue).Reference(v => v.Building).LoadAsync();
             }
 
-            var dto = MapToVenueDto(venue);
+            var dto = VenueMappingHelpers.MapToVenueDto(venue);
 
             return Results.Created($"/api/venues/{venue.Id}", dto);
         })
@@ -155,9 +150,7 @@ public static class VenueEndpoints
             CampusVenueDbContext dbContext) =>
         {
             var venue = await dbContext.Venues
-                .Include(v => v.Building)
-                .Include(v => v.Managers)
-                    .ThenInclude(m => m.User)
+                .IncludeDetails()
                 .FirstOrDefaultAsync(v => v.Id == id);
 
             if (venue == null)
@@ -209,7 +202,7 @@ public static class VenueEndpoints
 
             await dbContext.SaveChangesAsync();
 
-            var dto = MapToVenueDto(venue);
+            var dto = VenueMappingHelpers.MapToVenueDto(venue);
 
             return Results.Ok(dto);
         })
@@ -226,11 +219,10 @@ public static class VenueEndpoints
             UpdateVenueRulesRequest request,
             CampusVenueDbContext dbContext,
             HttpContext httpContext,
-            IAuthorizationService authorizationService) =>
+            FacilitiesAuthorizationService facilitiesAuth) =>
         {
             var venue = await dbContext.Venues
-                .Include(v => v.Managers)
-                    .ThenInclude(m => m.User)
+                .IncludeDetails()
                 .FirstOrDefaultAsync(v => v.Id == id);
 
             if (venue == null)
@@ -238,7 +230,7 @@ public static class VenueEndpoints
                 return Results.NotFound(new { message = $"Venue with ID '{id}' was not found." });
             }
 
-            if (!await CanManageVenueRulesAsync(httpContext.User, id, dbContext, authorizationService))
+            if (!await facilitiesAuth.CanManageVenueAsync(httpContext.User, id))
             {
                 return Results.Problem(
                     statusCode: StatusCodes.Status403Forbidden,
@@ -272,7 +264,7 @@ public static class VenueEndpoints
 
             await dbContext.SaveChangesAsync();
 
-            var dto = MapToVenueDto(venue);
+            var dto = VenueMappingHelpers.MapToVenueDto(venue);
 
             return Results.Ok(dto);
         })
@@ -369,9 +361,7 @@ public static class VenueEndpoints
             CampusVenueDbContext dbContext) =>
         {
             var venue = await dbContext.Venues
-                .Include(v => v.Building)
-                .Include(v => v.Managers)
-                    .ThenInclude(m => m.User)
+                .IncludeDetails()
                 .FirstOrDefaultAsync(v => v.Id == id);
 
             if (venue == null)
@@ -399,7 +389,7 @@ public static class VenueEndpoints
             venue.UpdatedAtUtc = DateTime.UtcNow;
             await dbContext.SaveChangesAsync();
 
-            var dto = MapToVenueDto(venue);
+            var dto = VenueMappingHelpers.MapToVenueDto(venue);
 
             return Results.Ok(dto);
         })
@@ -411,70 +401,5 @@ public static class VenueEndpoints
         .Produces(StatusCodes.Status404NotFound);
 
         return app;
-    }
-
-    private static VenueDto MapToVenueDto(Venue venue)
-    {
-        return new VenueDto(
-            venue.Id,
-            venue.Name,
-            venue.Code,
-            venue.Type,
-            venue.ManagingUnit,
-            venue.Capacity,
-            venue.OperatingHoursStart.ToString("HH:mm"),
-            venue.OperatingHoursEnd.ToString("HH:mm"),
-            venue.MinNoticeHours,
-            venue.DefaultSetupMinutes,
-            venue.DefaultCleanupMinutes,
-            venue.MaxBookingHours,
-            venue.RequiresEventApproval,
-            venue.GeneralRules,
-            venue.IsActive,
-            venue.CreatedAtUtc,
-            venue.UpdatedAtUtc,
-            venue.Managers?.Select(m => new VenueManagerDto(
-                m.UserId,
-                m.User?.Email ?? string.Empty,
-                m.User?.UserName,
-                m.AssignedAtUtc
-            )).ToList() ?? [],
-            venue.BuildingId,
-            venue.Building?.Name,
-            venue.Building?.Code
-        );
-    }
-
-    private static async Task<bool> CanManageVenueRulesAsync(
-        ClaimsPrincipal user,
-        Guid venueId,
-        CampusVenueDbContext dbContext,
-        IAuthorizationService authorizationService)
-    {
-        // 1. UniversityAdmin with completed MFA has university-wide authority
-        var authResult = await authorizationService.AuthorizeAsync(user, AuthorizationPolicies.UniversityAdminWithMfa);
-        if (authResult.Succeeded)
-        {
-            return true;
-        }
-
-        // 2. FacilityAdmin must be assigned to this specific venue
-        if (user.IsInRole(CampusRoles.FacilityAdmin))
-        {
-            var currentUserId = GetCurrentUserId(user);
-            if (currentUserId.HasValue)
-            {
-                return await dbContext.VenueManagers
-                    .AnyAsync(vm => vm.VenueId == venueId && vm.UserId == currentUserId.Value);
-            }
-        }
-
-        return false;
-    }
-
-    private static Guid? GetCurrentUserId(ClaimsPrincipal user)
-    {
-        var idStr = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        return Guid.TryParse(idStr, out var id) ? id : null;
     }
 }

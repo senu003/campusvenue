@@ -1,3 +1,5 @@
+using CampusVenue.Api.Modules.Facilities.Features.Capabilities;
+
 namespace CampusVenue.Api.Modules.Facilities.Features.Venues;
 
 public record VenueDto(
@@ -21,7 +23,9 @@ public record VenueDto(
     IReadOnlyList<VenueManagerDto> Managers,
     Guid? BuildingId = null,
     string? BuildingName = null,
-    string? BuildingCode = null
+    string? BuildingCode = null,
+    IReadOnlyList<VenueEquipmentDto>? Equipment = null,
+    IReadOnlyList<VenueAccessibilityFeatureDto>? AccessibilityFeatures = null
 );
 
 public record VenueManagerDto(

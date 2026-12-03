@@ -79,7 +79,9 @@ Phases 1-13 — Business Features:  [                    ] 0%   (Planned)
 | **Venue Catalog & Verified Availability** | :white_check_mark: **Implemented & Verified** | Phase 1C.1 | Admin-managed catalog (central & departmental), verified calendar coverages, scoped blockouts, temporal availability engine with buffer collision isolation. |
 | **Space Requests & Approvals Workflow** | :white_check_mark: **Implemented & Verified** | Phase 1C.2 | Booking request submission with rechecked availability, general rules management, manager review queue (Approve, Conditions, Reject), outbox email notifications, segregation of duties. |
 | **Booking Confirmation & Overlap Constraints** | :white_check_mark: **Implemented & Verified** | Phase 1C.3 | Final coordinator booking confirmation, full occupied availability recheck, PostgreSQL btree_gist exclusion constraint on occupied time ranges, atomic reservation + notification transaction, idempotent retries. |
-| **Buildings & Space Inventory** | :hourglass: *Planned* | Phase 2 | Space catalog, equipment metadata, accessibility tags, photo galleries. |
+| **Building Directory & Venue Assignment** | :white_check_mark: **Implemented & Verified** | Phase 2.1 | Building directory with normalized unique codes, nullable venue-building relationship, catalog building filter & badges, admin CRUD modals. |
+| **Structured Venue Capabilities** | :construction: **Implemented (Pending PG Test Run)** | Phase 2.2.1 | Normalized `EquipmentType` & `AccessibilityFeature` catalogs, positive-quantity `VenueEquipment` & `VenueAccessibilityFeature` assignments, centralized Facilities authorization, `VenueCapabilitiesPanel` & `VenueCapabilitiesEditor`. |
+| **Space Media & Photo Galleries** | :hourglass: *Planned* | Phase 2.2.2+ | Venue photo galleries, floor plans, and rich media metadata. |
 | **Availability Calendar & Buffer Math** | :hourglass: *Planned* | Phase 3 | Timetable blockouts, setup/teardown buffers, recurring semester rules. |
 | **Coordinator Space Requests & Approvals** | :hourglass: *Planned* | Phase 4 | Reservation state machine, facility manager review queue, conflict alerts. |
 | **Explainable Venue Recommendations** | :hourglass: *Planned* | Phase 5 | Algorithmic space ranking with human-readable score rationales. |
@@ -462,6 +464,8 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
   - [Phase 1B.2 Completion Report (Staff Roles)](docs/progress/phase-1b2-completion.md)
   - [Phase 1C Slice 1 Completion Report (Venue Catalog & Availability)](docs/progress/phase-1c-slice1-completion.md)
   - [Phase 1C Slice 2 Completion Report (Booking Requests & Venue Review)](docs/progress/phase-1c-slice2-completion.md)
+  - [Phase 1C Slice 3 Completion Report (Booking Confirmation & Overlap Constraints)](docs/progress/phase-1c-slice3-completion.md)
+  - [Phase 2.2.1 Completion Report (Structured Venue Capabilities)](docs/progress/phase-2-2-1-completion.md)
 - **Governance**:
   - [Antigravity Engineering Directives](AGENTS.md)
   - [Contributing Guidelines](CONTRIBUTING.md)
@@ -471,23 +475,21 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
 
 ## 21. Project Status & Known Limitations
 
-- **Current Status**: **Phase 1C Slice 2 Completed & Verified** (Booking Requests & Venue Review).
+- **Current Status**: **Phase 2.1 Completed & Verified; Phase 2.2.1 Implemented (Pending PostgreSQL Integration Test Run)**.
 - **Implemented Capabilities**:
   - ASP.NET Core Identity authentication with same-origin HttpOnly cookies (`CampusVenue.Auth`), MFA enrollment with local vector QR codes, recovery codes, and `UniversityAdminWithMfa` policy.
   - Operator-only administrative elevation CLI and audited staff role management (`FacilityAdmin`, `EventCoordinator`) with concurrency conflict detection.
-  - Unified venue catalog supporting central halls (*Civil Auditorium / J.G. Hall*) and department rooms (*Faculty of Business Room 101*) with operating hours and configurable buffers.
+  - Unified venue catalog supporting central halls (*Civil Auditorium / J.G. Hall*) and department rooms (*Faculty of Business Room 101*) with operating hours, building directory assignment, and configurable buffers.
+  - Structured venue capabilities (`EquipmentType`, `VenueEquipment`, `AccessibilityFeature`, `VenueAccessibilityFeature`) with normalized unique catalog codes, positive equipment quantities, active/inactive catalog lifecycle, safe deletion, atomic idempotent capability replacement, and reusable `VenueCapabilitiesPanel` / `VenueCapabilitiesEditor` UI components.
   - Verified calendar coverages and facility-scoped blockouts (preventing unassigned facility staff from modifying other venues).
   - Temporal availability engine calculating full occupied intervals (`[Start - Setup, End + Cleanup]`), detecting direct and buffer-only collisions, and returning `Available`, `Unavailable`, or `Availability unverified`.
-  - General venue rules management (`GeneralRules` text on `Venue`) protected by `CanManageVenueRulesAsync` (`UniversityAdminWithMfa` or assigned `FacilityAdmin`).
-  - Booking request submission with server-side temporal availability rechecks, idempotency key validation, and orphan venue protection (blocks requests when venue has no assigned managers).
-  - Manager review queue supporting `Approve`, `ApproveWithConditions`, and `Reject` (with reason), with strict segregation of duties (coordinators who are also venue managers cannot review their own requests).
-  - Coordinator condition review interface with options to accept (transitions to `AwaitingConfirmation`) or decline (transitions to `Cancelled`).
-  - Transactional notification delivery: atomic persistence of `VenueBookingRequest` and `BookingNotification` via execution strategy and local development mailbox integration.
-  - Forward-only EF Core migrations `20261119130930_AddVenueCatalogAndVerifiedAvailability` and `20261122041732_AddBookingRequestsAndVenueReview` with snake_case tables and check constraints.
-  - Interactive React catalog view with live availability drawer, submission modal, "My Requests" tracker, "Review Queue" dashboard, and calendar management tab.
+  - General venue rules management (`GeneralRules` text on `Venue`) protected by `FacilitiesAuthorizationService` (`UniversityAdminWithMfa` or assigned `FacilityAdmin`).
+  - Booking request submission, manager review queue, condition negotiation, final coordinator booking confirmation, and PostgreSQL `btree_gist` exclusion constraints (`confirmed_reservations`).
+  - Forward-only EF Core migrations through `20261203124027_AddStructuredVenueCapabilities` with snake_case tables, check constraints, unique indexes, and foreign keys.
+  - Interactive React catalog view with building filter, structured capability panels, live availability drawer, submission modal, "My Requests" tracker, "Review Queue" dashboard, and management subviews.
 - **Known Limitations & Planned Scope**:
   - Pending booking requests do not block the availability calendar.
-  - Database-level temporal overlap exclusion constraints (`tstzrange` with `gist`) and final booking confirmation belong to Phase 1C Slice 3.
+  - Venue photo galleries and media uploads belong to subsequent Phase 2 slices.
 
 ---
 

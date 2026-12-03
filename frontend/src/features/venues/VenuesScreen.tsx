@@ -29,6 +29,8 @@ import {
   assignVenueBuilding,
 } from './api';
 import { ConfirmBookingAction } from './ConfirmBookingAction';
+import { VenueCapabilitiesPanel } from './VenueCapabilitiesPanel';
+import { VenueCapabilitiesEditor } from './VenueCapabilitiesEditor';
 import { fetchUserDirectory } from '../users/api';
 import type { UserDirectoryItem } from '../users/types';
 import { useAuth } from '../auth/useAuth';
@@ -119,7 +121,7 @@ export const VenuesScreen: React.FC = () => {
   const [loadingManagement, setLoadingManagement] = useState<boolean>(false);
   const [managementError, setManagementError] = useState<string | null>(null);
   const [managementSuccess, setManagementSuccess] = useState<string | null>(null);
-  const [managementSubView, setManagementSubView] = useState<'calendar' | 'rules' | 'buildings'>('calendar');
+  const [managementSubView, setManagementSubView] = useState<'calendar' | 'rules' | 'capabilities' | 'buildings'>('calendar');
 
   // Buildings state
   const [buildings, setBuildings] = useState<BuildingDto[]>([]);
@@ -949,6 +951,15 @@ export const VenuesScreen: React.FC = () => {
                             </div>
                           </div>
 
+                          {/* Capabilities Summary Chips */}
+                          {((venue.equipment?.length ?? 0) > 0 || (venue.accessibilityFeatures?.length ?? 0) > 0) && (
+                            <VenueCapabilitiesPanel
+                              equipment={venue.equipment ?? []}
+                              accessibilityFeatures={venue.accessibilityFeatures ?? []}
+                              compact
+                            />
+                          )}
+
                           {/* General Rules Excerpt */}
                           {venue.generalRules && (
                             <div className="mt-2.5 p-2 bg-gray-50 rounded border border-gray-100 text-[11px] text-gray-600">
@@ -976,7 +987,13 @@ export const VenuesScreen: React.FC = () => {
               {/* Availability Form & Result Column */}
               <div className="lg:col-span-7 space-y-6">
                 {selectedVenue && (
-                  <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6 space-y-6">
+                  <>
+                    <VenueCapabilitiesPanel
+                      venueName={selectedVenue.name}
+                      equipment={selectedVenue.equipment ?? []}
+                      accessibilityFeatures={selectedVenue.accessibilityFeatures ?? []}
+                    />
+                    <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6 space-y-6">
                     <div>
                       <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2">
                         <CalendarCheck className="h-5 w-5 text-indigo-600" />
@@ -1212,6 +1229,7 @@ export const VenuesScreen: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  </>
                 )}
               </div>
             </div>
@@ -1915,6 +1933,18 @@ export const VenuesScreen: React.FC = () => {
                     >
                       Venue Rules & Policies
                     </button>
+                    <button
+                      type="button"
+                      data-testid="tab-subview-capabilities"
+                      onClick={() => setManagementSubView('capabilities')}
+                      className={`px-3 py-1 font-medium rounded ${
+                        managementSubView === 'capabilities'
+                          ? 'bg-white text-indigo-700 shadow-sm'
+                          : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      Capabilities
+                    </button>
                     {isUniAdmin && (
                       <button
                         type="button"
@@ -2468,7 +2498,18 @@ export const VenuesScreen: React.FC = () => {
                 </div>
               )}
 
-              {/* SUBVIEW 3: UNIVERSITY BUILDING DIRECTORY */}
+              {/* SUBVIEW 3: VENUE CAPABILITIES & GLOBAL CATALOGS */}
+              {managementSubView === 'capabilities' && selectedVenue && (
+                <VenueCapabilitiesEditor
+                  key={selectedVenue.id}
+                  venue={selectedVenue}
+                  canManageVenue={isAssignedManager}
+                  canManageCatalog={isUniAdmin}
+                  onVenueUpdated={refreshVenues}
+                />
+              )}
+
+              {/* SUBVIEW 4: UNIVERSITY BUILDING DIRECTORY */}
               {managementSubView === 'buildings' && isUniAdmin && (
                 <div className="bg-white p-5 rounded-lg border border-gray-200 shadow-sm space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 border-gray-100">
