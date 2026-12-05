@@ -5,10 +5,12 @@ using CampusVenue.Api.Infrastructure.Data;
 using CampusVenue.Api.Infrastructure.Email;
 using CampusVenue.Api.Infrastructure.Health;
 using CampusVenue.Api.Infrastructure.Middleware;
+using CampusVenue.Api.Infrastructure.Storage;
 using CampusVenue.Api.Modules.Facilities.Features.Availability;
 using CampusVenue.Api.Modules.Facilities.Features.Buildings;
 using CampusVenue.Api.Modules.Facilities.Features.Calendar;
 using CampusVenue.Api.Modules.Facilities.Features.Capabilities;
+using CampusVenue.Api.Modules.Facilities.Features.Media;
 using CampusVenue.Api.Modules.Facilities.Features.Venues;
 using CampusVenue.Api.Modules.Facilities.Services;
 using CampusVenue.Api.Modules.Reservations.Features.BookingRequests;
@@ -233,7 +235,24 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddSingleton<DevMailboxService>();
 builder.Services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<DevMailboxService>());
 
-// 14. Facilities & Availability Services
+// 14. Facilities, Media Storage & Availability Services
+builder.Services.AddOptions<MediaStorageOptions>()
+    .Bind(builder.Configuration.GetSection(MediaStorageOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<MediaStorageOptions>, MediaStorageOptionsValidator>();
+builder.Services.AddSingleton<IMediaStorage>(sp =>
+{
+    var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MediaStorageOptions>>().Value;
+    if (string.Equals(options.Provider, MediaStorageOptions.CloudflareR2Provider, StringComparison.OrdinalIgnoreCase))
+    {
+        throw new NotSupportedException(
+            "VenueMediaStorage:Provider is set to 'CloudflareR2', but CloudflareR2MediaStorage is pending AWSSDK.S3 package installation and NuGet restore.");
+    }
+
+    return ActivatorUtilities.CreateInstance<LocalFileMediaStorage>(sp);
+});
+builder.Services.AddScoped<MediaDeletionService>();
+builder.Services.AddHostedService<PendingMediaDeletionWorker>();
 builder.Services.AddScoped<AvailabilityService>();
 builder.Services.AddScoped<FacilitiesAuthorizationService>();
 
@@ -309,6 +328,7 @@ app.MapBuildingEndpoints();
 app.MapEquipmentCatalogEndpoints();
 app.MapAccessibilityCatalogEndpoints();
 app.MapVenueCapabilitiesEndpoints();
+app.MapVenueMediaEndpoints();
 app.MapCalendarEndpoints();
 app.MapAvailabilityEndpoints();
 app.MapBookingRequestEndpoints();

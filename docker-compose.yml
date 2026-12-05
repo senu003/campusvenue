@@ -29,10 +29,18 @@ services:
       ASPNETCORE_URLS: http://+:5000
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-campusvenue_dev};Username=${POSTGRES_USER:-campusvenue_user};Password=${POSTGRES_PASSWORD:-campusvenue_dev_secret_change_me}
       AllowedCorsOrigins: "http://localhost:3000,http://127.0.0.1:3000"
+      VenueMediaStorage__Provider: ${VenueMediaStorage__Provider:-Local}
+      VenueMediaStorage__RootPath: /app/storage/venue-media
+      VenueMediaStorage__R2__Endpoint: ${VenueMediaStorage__R2__Endpoint:-}
+      VenueMediaStorage__R2__BucketName: ${VenueMediaStorage__R2__BucketName:-}
+      VenueMediaStorage__R2__Region: ${VenueMediaStorage__R2__Region:-auto}
+      VenueMediaStorage__R2__AccessKeyId: ${VenueMediaStorage__R2__AccessKeyId:-}
+      VenueMediaStorage__R2__SecretAccessKey: ${VenueMediaStorage__R2__SecretAccessKey:-}
     ports:
       - "5000:5000"
     volumes:
       - campusvenue_dpkeys:/root/.aspnet/DataProtection-Keys
+      - campusvenue_media:/app/storage/venue-media
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,3 +61,5 @@ volumes:
     name: campusvenue_pgdata
   campusvenue_dpkeys:
     name: campusvenue_dpkeys
+  campusvenue_media:
+    name: campusvenue_media

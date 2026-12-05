@@ -1,4 +1,4 @@
-﻿# .gitignore for CampusVenue (C#, .NET, Node, React, Docker, OS artifacts)
+# .gitignore for CampusVenue (C#, .NET, Node, React, Docker, OS artifacts)
 
 # User-specific / Local Environment
 .env
@@ -43,10 +43,11 @@ lerna-debug.log*
 coverage/
 .vite/
 
-# Docker / Database Data
+# Docker / Database Data / Local Media Uploads
 pgdata/
 *.db
 *.sqlite
+/backend/CampusVenue.Api/storage/
 
 # OS Generated
 .DS_Store

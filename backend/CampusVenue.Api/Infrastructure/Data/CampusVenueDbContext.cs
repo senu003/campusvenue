@@ -26,6 +26,8 @@ public class CampusVenueDbContext : IdentityDbContext<ApplicationUser, Applicati
     public DbSet<VenueEquipment> VenueEquipments => Set<VenueEquipment>();
     public DbSet<AccessibilityFeature> AccessibilityFeatures => Set<AccessibilityFeature>();
     public DbSet<VenueAccessibilityFeature> VenueAccessibilityFeatures => Set<VenueAccessibilityFeature>();
+    public DbSet<VenueMedia> VenueMedia => Set<VenueMedia>();
+    public DbSet<PendingMediaDeletion> PendingMediaDeletions => Set<PendingMediaDeletion>();
     public DbSet<VenueCalendarCoverage> VenueCalendarCoverages => Set<VenueCalendarCoverage>();
     public DbSet<VenueCalendarBlock> VenueCalendarBlocks => Set<VenueCalendarBlock>();
     public DbSet<VenueBookingRequest> VenueBookingRequests => Set<VenueBookingRequest>();
@@ -316,6 +318,93 @@ public class CampusVenueDbContext : IdentityDbContext<ApplicationUser, Applicati
                 .IsUnique()
                 .HasDatabaseName("ux_venue_accessibility_features_venue_feature");
             b.HasIndex(x => x.AccessibilityFeatureId).HasDatabaseName("ix_venue_accessibility_features_accessibility_feature_id");
+        });
+
+        modelBuilder.Entity<VenueMedia>(b =>
+        {
+            b.ToTable("venue_media", t =>
+            {
+                t.HasCheckConstraint("ck_venue_media_size_positive", "size_bytes > 0");
+                t.HasCheckConstraint("ck_venue_media_width_positive", "width > 0");
+                t.HasCheckConstraint("ck_venue_media_height_positive", "height > 0");
+                t.HasCheckConstraint("ck_venue_media_sort_order_nonnegative", "sort_order >= 0");
+                t.HasCheckConstraint(
+                    "ck_venue_media_category",
+                    "category IN ('General', 'Exterior', 'Interior', 'Stage', 'Seating', 'Equipment', 'Accessibility', 'FloorPlan')");
+                t.HasCheckConstraint(
+                    "ck_venue_media_publication_status",
+                    "publication_status IN ('Draft', 'Published')");
+            });
+
+            b.HasKey(m => m.Id).HasName("pk_venue_media");
+            b.Property(m => m.Id).HasColumnName("id");
+            b.Property(m => m.VenueId).HasColumnName("venue_id").IsRequired();
+            b.Property(m => m.OriginalFileName).HasColumnName("original_file_name").HasMaxLength(255).IsRequired();
+            b.Property(m => m.StorageKey).HasColumnName("storage_key").HasMaxLength(260).IsRequired();
+            b.Property(m => m.ContentType).HasColumnName("content_type").HasMaxLength(100).IsRequired();
+            b.Property(m => m.SizeBytes).HasColumnName("size_bytes").IsRequired();
+            b.Property(m => m.Width).HasColumnName("width").IsRequired();
+            b.Property(m => m.Height).HasColumnName("height").IsRequired();
+            b.Property(m => m.SortOrder).HasColumnName("sort_order").IsRequired();
+            b.Property(m => m.IsCover).HasColumnName("is_cover").HasDefaultValue(false).IsRequired();
+            b.Property(m => m.Caption).HasColumnName("caption").HasMaxLength(500);
+            b.Property(m => m.AltText).HasColumnName("alt_text").HasMaxLength(300);
+            b.Property(m => m.Category).HasColumnName("category").HasMaxLength(50).HasDefaultValue(VenueMediaCategories.Interior).IsRequired();
+            b.Property(m => m.PublicationStatus).HasColumnName("publication_status").HasMaxLength(30).HasDefaultValue(VenueMediaPublicationStatuses.Published).IsRequired();
+            b.Property(m => m.UploadedByUserId).HasColumnName("uploaded_by_user_id").IsRequired();
+            b.Property(m => m.UploadedAtUtc).HasColumnName("uploaded_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+            b.Property(m => m.UpdatedAtUtc).HasColumnName("updated_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+
+            b.HasOne(m => m.Venue)
+                .WithMany(v => v.Media)
+                .HasForeignKey(m => m.VenueId)
+                .HasConstraintName("fk_venue_media_venues_venue_id")
+                .OnDelete(DeleteBehavior.Cascade);
+
+            b.HasOne(m => m.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(m => m.UploadedByUserId)
+                .HasConstraintName("fk_venue_media_users_uploaded_by_user_id")
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasIndex(m => m.StorageKey)
+                .IsUnique()
+                .HasDatabaseName("ux_venue_media_storage_key");
+            b.HasIndex(m => m.VenueId)
+                .IsUnique()
+                .HasFilter("is_cover = true")
+                .HasDatabaseName("ux_venue_media_venue_cover");
+            b.HasIndex(m => new { m.VenueId, m.SortOrder })
+                .IsUnique()
+                .HasDatabaseName("ux_venue_media_venue_sort_order");
+            b.HasIndex(m => new { m.VenueId, m.PublicationStatus })
+                .HasDatabaseName("ix_venue_media_venue_publication_status");
+            b.HasIndex(m => m.UploadedByUserId)
+                .HasDatabaseName("ix_venue_media_uploaded_by_user_id");
+        });
+
+        modelBuilder.Entity<PendingMediaDeletion>(b =>
+        {
+            b.ToTable("pending_media_deletions", t =>
+            {
+                t.HasCheckConstraint("ck_pending_media_deletions_attempt_nonnegative", "attempt_count >= 0");
+            });
+
+            b.HasKey(d => d.Id).HasName("pk_pending_media_deletions");
+            b.Property(d => d.Id).HasColumnName("id");
+            b.Property(d => d.StorageKey).HasColumnName("storage_key").HasMaxLength(260).IsRequired();
+            b.Property(d => d.Reason).HasColumnName("reason").HasMaxLength(50).IsRequired();
+            b.Property(d => d.AttemptCount).HasColumnName("attempt_count").HasDefaultValue(0).IsRequired();
+            b.Property(d => d.LastError).HasColumnName("last_error").HasMaxLength(1000);
+            b.Property(d => d.CreatedAtUtc).HasColumnName("created_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+            b.Property(d => d.LastAttemptedAtUtc).HasColumnName("last_attempted_at_utc").HasColumnType("timestamp with time zone");
+            b.Property(d => d.NextRetryAtUtc).HasColumnName("next_retry_at_utc").HasColumnType("timestamp with time zone").IsRequired();
+
+            b.HasIndex(d => d.StorageKey)
+                .IsUnique()
+                .HasDatabaseName("ux_pending_media_deletions_storage_key");
+            b.HasIndex(d => d.NextRetryAtUtc)
+                .HasDatabaseName("ix_pending_media_deletions_next_retry_at_utc");
         });
 
         modelBuilder.Entity<VenueCalendarCoverage>(b =>
