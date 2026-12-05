@@ -21,8 +21,8 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
 | **Phase 1C.2** | **Space Requests & Approvals Workflow** | **Completed & Verified** | Eligible slot booking request submission, venue & welfare approver state machines, transactional outbox email delivery |
 | **Phase 1C.3** | **Booking Confirmation & PostgreSQL Overlap Constraints** | **Completed & Verified** | Coordinator approval conditions acceptance, PostgreSQL btree_gist exclusion constraints for zero double-booking |
 | **Phase 2.1** | **Building Directory and Venue Assignment** | **Completed & Verified** | Building entity with unique code, nullable building reference on Venue, backward-compatible migration, admin UI for building CRUD & assignment, catalog building filter & badges |
-| **Phase 2.2.1** | **Structured Venue Capabilities (Equipment & Accessibility)** | **Implemented (Pending PG Test Run)** | Normalized `EquipmentType`, `VenueEquipment`, `AccessibilityFeature`, `VenueAccessibilityFeature` entities, `FacilitiesAuthorizationService`, catalog & idempotent capability endpoints, `VenueCapabilitiesPanel` & `VenueCapabilitiesEditor` |
-| **Phase 2.2.2+** | **Reservable Spaces Media & Photo Galleries** | *Planned* | Space photo galleries, floor plans, rich media metadata |
+| **Phase 2.2.1** | **Structured Venue Capabilities (Equipment & Accessibility)** | **Completed & Verified** | Normalized `EquipmentType`, `VenueEquipment`, `AccessibilityFeature`, `VenueAccessibilityFeature` entities, `FacilitiesAuthorizationService`, catalog & idempotent capability endpoints, `VenueCapabilitiesPanel` & `VenueCapabilitiesEditor` |
+| **Phase 2.2.2** | **Venue Media Management** | **Local Storage Verified (R2 Deferred Pending NuGet)** | `VenueMedia` & `PendingMediaDeletion` entities, `IMediaStorage` / `LocalFileMediaStorage`, streaming signature & dimension validation, captions/alt text/categories/draft-published visibility, deletion retry worker, Docker named volume, `VenueMediaGallery`, `VenueMediaUploader`, `VenueMediaManager` (`CloudflareR2MediaStorage` deferred pending `AWSSDK.S3` restore) |
 | **Phase 3** | **Availability Calendar & Constraints** | *Planned* | Timetable blockouts, setup/teardown buffers, maintenance windows, interval math |
 | **Phase 4** | Coordinator Space Requests & Approvals | *Planned* | Reservation workflows, approval state machine, notifications, conflict prevention |
 | **Phase 5** | Explainable Hall Recommendations | *Planned* | Rule-based recommendation engine, score explanations, capacity fit, equipment match |
@@ -288,9 +288,25 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
     - Reusable `VenueCapabilitiesPanel.tsx` (compact and detailed views, equipment quantities, accessibility badges, loading/error/empty states).
     - Reusable `VenueCapabilitiesEditor.tsx` and `CapabilitiesCatalogSection.tsx` integrated cleanly into `VenuesScreen.tsx` Management -> Capabilities subview.
   - **Tests & Verification**:
-    - Added 8 PostgreSQL integration tests in `VenueCapabilitiesIntegrationTests.cs` (compilation verified via Release build; execution pending Docker Desktop / PostgreSQL container startup).
-    - Added 5 Vitest component tests in `VenueCapabilities.test.tsx` (67 total frontend tests passing, along with `typecheck`, `lint`, and production `build`).
+    - Added 8 PostgreSQL integration tests in `VenueCapabilitiesIntegrationTests.cs` (executed and verified in the full 165-test PostgreSQL suite).
+    - Added 5 Vitest component tests in `VenueCapabilities.test.tsx` (67 total frontend tests passing at completion, along with `typecheck`, `lint`, and production `build`).
+
+#### Phase 2.2.2: Venue Media Management (Local Storage Verified — Cloudflare R2 Deferred Pending NuGet Restore)
+- **Business Objective**: Provide secure, production-oriented venue photograph management backed by a provider-agnostic storage abstraction, relational PostgreSQL metadata persistence (captions, alt text, categories, draft/published status), streaming signature & dimension validation, durable deletion retry tracking, Docker volume persistence, and accessible gallery/upload/management React components.
+- **Vertical Slice Scope**:
+  - **Backend**:
+    - `IMediaStorage` abstraction, `MediaStorageOptions` + `MediaStorageOptionsValidator` (startup validation for both `Local` and `CloudflareR2` settings), and `LocalFileMediaStorage` (`Infrastructure/Storage/`). `CloudflareR2MediaStorage` is deferred until `api.nuget.org` connectivity allows installing and restoring `AWSSDK.S3`.
+    - `VenueMedia` and `PendingMediaDeletion` domain entities (`Modules/Facilities/Domain/`) with forward-only EF Core migrations `20261203135526_AddVenueMedia` and `20261205164302_AddVenueMediaMetadataAndDeletionQueue`.
+    - `ImageValidationHelper` using `PrefixedBoundedStream` to inspect JPEG, PNG, and WebP magic-byte signatures and dimensions from stream prefixes without buffering full-file payloads in memory.
+    - `MediaDeletionService` and `PendingMediaDeletionWorker` providing durable deletion retry outbox tracking and admin retry endpoints (`/api/media/pending-deletions`).
+    - `VenueMediaEndpoints` supporting upload, list, authorized content streaming (`Draft` isolated to venue managers), metadata editing (`PUT .../metadata`), cover selection, two-phase reordering, replacement, and deletion.
+  - **Infrastructure & Frontend**:
+    - Named Docker volume `campusvenue_media` in `docker-compose.yml` + `/app/storage/venue-media` ownership in `Dockerfile.api`.
+    - Reusable `VenueMediaGallery.tsx`, `VenueMediaUploader.tsx`, and `VenueMediaManager.tsx` with caption, alt text, category, and `Draft`/`Published` controls integrated into `VenuesScreen.tsx`.
+  - **Tests & Verification**:
+    - 9 PostgreSQL integration tests in `VenueMediaIntegrationTests.cs` and 3 storage contract/validator tests in `MediaStorageContractTests.cs` (170 total backend tests passing).
+    - 5 Vitest component tests in `VenueMedia.test.tsx` (72 total frontend tests passing, along with clean `typecheck`, `lint`, production `build`, and `docker compose config --quiet`).
 
 ---
 
-*(Phases 2.2.2 through 13 continue as previously defined in the master roadmap).*
+*(Phases 3 through 13 continue as previously defined in the master roadmap).*

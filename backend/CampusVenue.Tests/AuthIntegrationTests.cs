@@ -145,7 +145,9 @@ public class TestWebApplicationFactory : CampusVenueWebApplicationFactory
             {
                 ["ConnectionStrings:DefaultConnection"] = TestDatabaseHelper.ConnectionString,
                 ["RateLimiting:AuthPermitLimit"] = "200",
-                ["DataProtection:KeyPath"] = Path.Combine(Path.GetTempPath(), "campusvenue_dpkeys_test")
+                ["DataProtection:KeyPath"] = Path.Combine(Path.GetTempPath(), "campusvenue_dpkeys_test"),
+                ["VenueMediaStorage:Provider"] = "Local",
+                ["VenueMediaStorage:RootPath"] = Path.Combine(Path.GetTempPath(), "campusvenue_media_test")
             });
         });
     }

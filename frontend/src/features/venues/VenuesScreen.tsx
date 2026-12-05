@@ -31,6 +31,8 @@ import {
 import { ConfirmBookingAction } from './ConfirmBookingAction';
 import { VenueCapabilitiesPanel } from './VenueCapabilitiesPanel';
 import { VenueCapabilitiesEditor } from './VenueCapabilitiesEditor';
+import { VenueMediaGallery } from './VenueMediaGallery';
+import { VenueMediaManager } from './VenueMediaManager';
 import { fetchUserDirectory } from '../users/api';
 import type { UserDirectoryItem } from '../users/types';
 import { useAuth } from '../auth/useAuth';
@@ -121,7 +123,7 @@ export const VenuesScreen: React.FC = () => {
   const [loadingManagement, setLoadingManagement] = useState<boolean>(false);
   const [managementError, setManagementError] = useState<string | null>(null);
   const [managementSuccess, setManagementSuccess] = useState<string | null>(null);
-  const [managementSubView, setManagementSubView] = useState<'calendar' | 'rules' | 'capabilities' | 'buildings'>('calendar');
+  const [managementSubView, setManagementSubView] = useState<'calendar' | 'rules' | 'capabilities' | 'media' | 'buildings'>('calendar');
 
   // Buildings state
   const [buildings, setBuildings] = useState<BuildingDto[]>([]);
@@ -951,6 +953,15 @@ export const VenuesScreen: React.FC = () => {
                             </div>
                           </div>
 
+                          {/* Media Cover Thumbnail Summary */}
+                          {(venue.media?.length ?? 0) > 0 && (
+                            <VenueMediaGallery
+                              venueName={venue.name}
+                              media={venue.media ?? []}
+                              compact
+                            />
+                          )}
+
                           {/* Capabilities Summary Chips */}
                           {((venue.equipment?.length ?? 0) > 0 || (venue.accessibilityFeatures?.length ?? 0) > 0) && (
                             <VenueCapabilitiesPanel
@@ -988,6 +999,11 @@ export const VenuesScreen: React.FC = () => {
               <div className="lg:col-span-7 space-y-6">
                 {selectedVenue && (
                   <>
+                    <VenueMediaGallery
+                      key={selectedVenue.id}
+                      venueName={selectedVenue.name}
+                      media={selectedVenue.media ?? []}
+                    />
                     <VenueCapabilitiesPanel
                       venueName={selectedVenue.name}
                       equipment={selectedVenue.equipment ?? []}
@@ -1945,6 +1961,18 @@ export const VenuesScreen: React.FC = () => {
                     >
                       Capabilities
                     </button>
+                    <button
+                      type="button"
+                      data-testid="tab-subview-media"
+                      onClick={() => setManagementSubView('media')}
+                      className={`px-3 py-1 font-medium rounded ${
+                        managementSubView === 'media'
+                          ? 'bg-white text-indigo-700 shadow-sm'
+                          : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      Photo Gallery
+                    </button>
                     {isUniAdmin && (
                       <button
                         type="button"
@@ -2505,6 +2533,16 @@ export const VenuesScreen: React.FC = () => {
                   venue={selectedVenue}
                   canManageVenue={isAssignedManager}
                   canManageCatalog={isUniAdmin}
+                  onVenueUpdated={refreshVenues}
+                />
+              )}
+
+              {/* SUBVIEW 3B: VENUE MEDIA & PHOTO GALLERY */}
+              {managementSubView === 'media' && selectedVenue && (
+                <VenueMediaManager
+                  key={selectedVenue.id}
+                  venue={selectedVenue}
+                  canManageVenue={isAssignedManager}
                   onVenueUpdated={refreshVenues}
                 />
               )}

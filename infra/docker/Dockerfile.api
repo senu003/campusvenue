@@ -21,6 +21,7 @@ EXPOSE 5000
 ENV ASPNETCORE_URLS=http://+:5000
 ENV ASPNETCORE_ENVIRONMENT=Development
 
+RUN mkdir -p /app/storage/venue-media && chown -R $APP_UID:$APP_UID /app/storage
 USER $APP_UID
 COPY --from=build /app/publish .
 ENTRYPOINT ["dotnet", "CampusVenue.Api.dll"]

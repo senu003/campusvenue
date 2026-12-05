@@ -26,6 +26,9 @@ import type {
   ReplaceVenueCapabilitiesPayload,
   VenueEquipmentDto,
   VenueAccessibilityFeatureDto,
+  VenueMediaDto,
+  ReorderVenueMediaPayload,
+  UpdateVenueMediaMetadataPayload,
 } from './types';
 import { fetchAntiforgeryToken, getCachedAntiforgeryToken } from '../auth/api';
 
@@ -994,5 +997,195 @@ export function removeVenueAccessibilityFeature(
     method: 'DELETE',
     forbiddenMessage: 'You are not authorized to remove accessibility features from this venue.',
     fallbackError: 'Failed to remove accessibility feature',
+  });
+}
+
+// ============================================================================
+// Phase 2.2.2: Venue Media & Photo Gallery Management
+// ============================================================================
+
+function parseRawJsonError(rawText: string, fallbackMessage: string): string {
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    if (parsed && typeof parsed === 'object') {
+      if ('detail' in parsed && typeof (parsed as { detail?: unknown }).detail === 'string') {
+        return (parsed as { detail: string }).detail;
+      }
+      if ('message' in parsed && typeof (parsed as { message?: unknown }).message === 'string') {
+        return (parsed as { message: string }).message;
+      }
+      if ('title' in parsed && typeof (parsed as { title?: unknown }).title === 'string') {
+        return (parsed as { title: string }).title;
+      }
+    }
+  } catch {
+    // Ignore non-JSON error payloads
+  }
+  return fallbackMessage;
+}
+
+export function fetchVenueMedia(venueId: string): Promise<VenueMediaDto[]> {
+  return requestJson<VenueMediaDto[]>(`/api/venues/${venueId}/media`, {
+    forbiddenMessage: 'You are not authorized to view media for this venue.',
+    fallbackError: 'Failed to load venue photographs',
+  });
+}
+
+export async function uploadVenueMedia(
+  venueId: string,
+  files: File[],
+  onProgress?: (percent: number) => void,
+  metadata?: Partial<UpdateVenueMediaMetadataPayload>
+): Promise<VenueMediaDto[]> {
+  const token = await getAntiforgeryHeader();
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append('files', file);
+  }
+  if (metadata?.category) {
+    formData.append('category', metadata.category);
+  }
+  if (metadata?.publicationStatus) {
+    formData.append('publicationStatus', metadata.publicationStatus);
+  }
+  if (metadata?.caption) {
+    formData.append('caption', metadata.caption);
+  }
+  if (metadata?.altText) {
+    formData.append('altText', metadata.altText);
+  }
+
+  return new Promise<VenueMediaDto[]>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/venues/${venueId}/media`, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('X-XSRF-TOKEN', token);
+
+    if (xhr.upload && onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
+          onProgress(percent);
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      if (xhr.status === 401) {
+        reject(new VenueAuthError());
+        return;
+      }
+      if (xhr.status === 403) {
+        reject(
+          new VenueForbiddenError(
+            parseRawJsonError(xhr.responseText, 'You are not authorized to upload photographs for this venue.')
+          )
+        );
+        return;
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(
+          new Error(
+            parseRawJsonError(xhr.responseText, `Failed to upload photographs (HTTP ${xhr.status})`)
+          )
+        );
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(xhr.responseText) as VenueMediaDto[];
+        onProgress?.(100);
+        resolve(parsed);
+      } catch {
+        reject(new Error('Invalid server response after uploading photographs.'));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error occurred while uploading photographs.'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+export function setVenueCoverMedia(venueId: string, mediaId: string): Promise<VenueMediaDto[]> {
+  return requestJson<VenueMediaDto[]>(`/api/venues/${venueId}/media/${mediaId}/cover`, {
+    method: 'PUT',
+    forbiddenMessage: 'You are not authorized to set the cover photograph for this venue.',
+    fallbackError: 'Failed to update cover photograph',
+  });
+}
+
+export function updateVenueMediaMetadata(
+  venueId: string,
+  mediaId: string,
+  payload: UpdateVenueMediaMetadataPayload
+): Promise<VenueMediaDto> {
+  return requestJson<VenueMediaDto>(`/api/venues/${venueId}/media/${mediaId}/metadata`, {
+    method: 'PUT',
+    body: payload,
+    forbiddenMessage: 'You are not authorized to update photograph metadata for this venue.',
+    fallbackError: 'Failed to update photograph metadata',
+  });
+}
+
+export function reorderVenueMedia(
+  venueId: string,
+  payload: ReorderVenueMediaPayload
+): Promise<VenueMediaDto[]> {
+  return requestJson<VenueMediaDto[]>(`/api/venues/${venueId}/media/reorder`, {
+    method: 'PUT',
+    body: payload,
+    forbiddenMessage: 'You are not authorized to reorder photographs for this venue.',
+    fallbackError: 'Failed to reorder photographs',
+  });
+}
+
+export async function replaceVenueMedia(
+  venueId: string,
+  mediaId: string,
+  file: File
+): Promise<VenueMediaDto> {
+  const token = await getAntiforgeryHeader();
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`/api/venues/${venueId}/media/${mediaId}`, {
+    method: 'PUT',
+    headers: {
+      Accept: 'application/json',
+      'X-XSRF-TOKEN': token,
+    },
+    credentials: 'include',
+    body: formData,
+  });
+
+  if (response.status === 401) {
+    throw new VenueAuthError();
+  }
+
+  if (response.status === 403) {
+    const detail = await parseErrorResponse(
+      response,
+      'You are not authorized to replace photographs for this venue.'
+    );
+    throw new VenueForbiddenError(detail);
+  }
+
+  if (!response.ok) {
+    const message = await parseErrorResponse(response, `Failed to replace photograph (HTTP ${response.status})`);
+    throw new Error(message);
+  }
+
+  return response.json();
+}
+
+export function deleteVenueMedia(venueId: string, mediaId: string): Promise<void> {
+  return requestJson<void>(`/api/venues/${venueId}/media/${mediaId}`, {
+    method: 'DELETE',
+    forbiddenMessage: 'You are not authorized to delete photographs for this venue.',
+    fallbackError: 'Failed to delete photograph',
   });
 }

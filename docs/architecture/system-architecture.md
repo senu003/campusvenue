@@ -1,4 +1,4 @@
-﻿# CampusVenue — System Architecture & Technical Design
+# CampusVenue — System Architecture & Technical Design
 
 ## 1. System Context Diagram (C4 Level 1)
 
@@ -64,11 +64,13 @@ flowchart TB
     end
 
     subgraph DataLayer ["Data & Storage Layer"]
-        PG[("PostgreSQL 16+\n(Relational Storage, Row-Level Locking,\nSpatial / JSONB Geometry)")]
+        PG[("PostgreSQL 16+\n(Relational Storage, Row-Level Locking,\nMedia Metadata & Deletion Retry Outbox)")]
+        OBJ["Media Storage Abstraction (IMediaStorage)\n(LocalFileMediaStorage Active; CloudflareR2MediaStorage Pending AWSSDK.S3)"]
     end
 
     SPA -->|"HTTPS / REST (JSON) + WSS (SignalR)"| API
     Modules -->|"EF Core 10 / Npgsql (DbContext)"| PG
+    MOD_FAC -->|"Streams verified venue media binaries"| OBJ
 ```
 
 ---

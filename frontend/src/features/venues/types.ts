@@ -29,6 +29,49 @@ export interface VenueDto {
   buildingCode?: string | null;
   equipment?: VenueEquipmentDto[];
   accessibilityFeatures?: VenueAccessibilityFeatureDto[];
+  media?: VenueMediaDto[];
+}
+
+export type VenueMediaCategory =
+  | 'General'
+  | 'Exterior'
+  | 'Interior'
+  | 'Stage'
+  | 'Seating'
+  | 'Equipment'
+  | 'Accessibility'
+  | 'FloorPlan';
+
+export type VenueMediaPublicationStatus = 'Draft' | 'Published';
+
+export interface VenueMediaDto {
+  id: string;
+  venueId: string;
+  originalFileName: string;
+  contentType: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  sortOrder: number;
+  isCover: boolean;
+  caption: string | null;
+  altText: string | null;
+  category: VenueMediaCategory;
+  publicationStatus: VenueMediaPublicationStatus;
+  uploadedAtUtc: string;
+  updatedAtUtc: string;
+  contentUrl: string;
+}
+
+export interface ReorderVenueMediaPayload {
+  orderedMediaIds: string[];
+}
+
+export interface UpdateVenueMediaMetadataPayload {
+  caption: string | null;
+  altText: string | null;
+  category: VenueMediaCategory;
+  publicationStatus: VenueMediaPublicationStatus;
 }
 
 export interface EquipmentTypeDto {

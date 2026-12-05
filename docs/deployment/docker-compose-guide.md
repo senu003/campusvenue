@@ -1,4 +1,4 @@
-﻿# CampusVenue — Docker & Container Infrastructure Guide
+# CampusVenue — Docker & Container Infrastructure Guide
 
 This guide details the containerized infrastructure used for local development, testing, and continuous integration.
 
@@ -19,7 +19,10 @@ CampusVenue defines three primary services in `docker-compose.yml`:
 ## 2. PostgreSQL Configuration
 
 - **Image**: Official `postgres:16-alpine` (lightweight, security-patched).
-- **Persistent Volume**: Named volume `campusvenue_pgdata` preserves database tables across container restarts.
+- **Persistent Volumes**:
+  - `campusvenue_pgdata`: preserves PostgreSQL tables across container restarts.
+  - `campusvenue_dpkeys`: preserves ASP.NET Core Data Protection keys.
+  - `campusvenue_media`: mounted at `/app/storage/venue-media` on `backend` so local venue media uploads survive API container recreation (unused when production `VenueMediaStorage__Provider=CloudflareR2` is active).
 - **Health Check**:
   Uses `pg_isready -U campusvenue_user -d campusvenue_dev` to signal readiness to dependent containers.
 - **Development Credentials**:

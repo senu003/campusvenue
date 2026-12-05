@@ -164,6 +164,64 @@ namespace CampusVenue.Api.Migrations
                     b.ToTable("equipment_types", (string)null);
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.PendingMediaDeletion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempt_count");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime?>("LastAttemptedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_attempted_at_utc");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime>("NextRetryAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_retry_at_utc");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("storage_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pending_media_deletions");
+
+                    b.HasIndex("NextRetryAtUtc")
+                        .HasDatabaseName("ix_pending_media_deletions_next_retry_at_utc");
+
+                    b.HasIndex("StorageKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_pending_media_deletions_storage_key");
+
+                    b.ToTable("pending_media_deletions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pending_media_deletions_attempt_nonnegative", "attempt_count >= 0");
+                        });
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.Venue", b =>
                 {
                     b.Property<Guid>("Id")
@@ -501,6 +559,133 @@ namespace CampusVenue.Api.Migrations
                         .HasDatabaseName("ix_venue_managers_user_id");
 
                     b.ToTable("venue_managers", (string)null);
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueMedia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AltText")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("alt_text");
+
+                    b.Property<string>("Caption")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("caption");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("Interior")
+                        .HasColumnName("category");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("content_type");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer")
+                        .HasColumnName("height");
+
+                    b.Property<bool>("IsCover")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_cover");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("original_file_name");
+
+                    b.Property<string>("PublicationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Published")
+                        .HasColumnName("publication_status");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("storage_key");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("uploaded_at_utc");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("uploaded_by_user_id");
+
+                    b.Property<Guid>("VenueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("venue_id");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer")
+                        .HasColumnName("width");
+
+                    b.HasKey("Id")
+                        .HasName("pk_venue_media");
+
+                    b.HasIndex("StorageKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_venue_media_storage_key");
+
+                    b.HasIndex("UploadedByUserId")
+                        .HasDatabaseName("ix_venue_media_uploaded_by_user_id");
+
+                    b.HasIndex("VenueId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_venue_media_venue_cover")
+                        .HasFilter("is_cover = true");
+
+                    b.HasIndex("VenueId", "PublicationStatus")
+                        .HasDatabaseName("ix_venue_media_venue_publication_status");
+
+                    b.HasIndex("VenueId", "SortOrder")
+                        .IsUnique()
+                        .HasDatabaseName("ux_venue_media_venue_sort_order");
+
+                    b.ToTable("venue_media", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_venue_media_category", "category IN ('General', 'Exterior', 'Interior', 'Stage', 'Seating', 'Equipment', 'Accessibility', 'FloorPlan')");
+
+                            t.HasCheckConstraint("ck_venue_media_height_positive", "height > 0");
+
+                            t.HasCheckConstraint("ck_venue_media_publication_status", "publication_status IN ('Draft', 'Published')");
+
+                            t.HasCheckConstraint("ck_venue_media_size_positive", "size_bytes > 0");
+
+                            t.HasCheckConstraint("ck_venue_media_sort_order_nonnegative", "sort_order >= 0");
+
+                            t.HasCheckConstraint("ck_venue_media_width_positive", "width > 0");
+                        });
                 });
 
             modelBuilder.Entity("CampusVenue.Api.Modules.Identity.Domain.ApplicationRole", b =>
@@ -1185,6 +1370,27 @@ namespace CampusVenue.Api.Migrations
                     b.Navigation("Venue");
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.VenueMedia", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Identity.Domain.ApplicationUser", "UploadedByUser")
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_venue_media_users_uploaded_by_user_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Facilities.Domain.Venue", "Venue")
+                        .WithMany("Media")
+                        .HasForeignKey("VenueId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_venue_media_venues_venue_id");
+
+                    b.Navigation("UploadedByUser");
+
+                    b.Navigation("Venue");
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Identity.Domain.RoleAssignmentAudit", b =>
                 {
                     b.HasOne("CampusVenue.Api.Modules.Identity.Domain.ApplicationUser", "Actor")
@@ -1363,6 +1569,8 @@ namespace CampusVenue.Api.Migrations
                     b.Navigation("Equipments");
 
                     b.Navigation("Managers");
+
+                    b.Navigation("Media");
                 });
 
             modelBuilder.Entity("CampusVenue.Api.Modules.Reservations.Domain.VenueBookingRequest", b =>

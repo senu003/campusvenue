@@ -16,9 +16,15 @@ public static class VenueEndpoints
             .RequireAuthorization();
 
         // 1. List all active venues (or all for admins)
-        group.MapGet("/", async (CampusVenueDbContext dbContext, HttpContext httpContext) =>
+        group.MapGet("/", async (
+            CampusVenueDbContext dbContext,
+            FacilitiesAuthorizationService facilitiesAuth,
+            HttpContext httpContext) =>
         {
             var isAdmin = httpContext.User.IsInRole(CampusRoles.UniversityAdmin);
+            var isMfaAdmin = await facilitiesAuth.IsUniversityAdminWithMfaAsync(httpContext.User);
+            var currentUserId = FacilitiesAuthorizationService.GetCurrentUserId(httpContext.User);
+
             var query = dbContext.Venues
                 .IncludeDetails()
                 .AsNoTracking();
@@ -33,7 +39,14 @@ public static class VenueEndpoints
                 .ThenBy(v => v.Name)
                 .ToListAsync();
 
-            var dtos = venues.Select(VenueMappingHelpers.MapToVenueDto).ToList();
+            var dtos = venues.Select(v =>
+            {
+                var canManageVenue = isMfaAdmin || (
+                    httpContext.User.IsInRole(CampusRoles.FacilityAdmin) &&
+                    currentUserId.HasValue &&
+                    v.Managers.Any(m => m.UserId == currentUserId.Value));
+                return VenueMappingHelpers.MapToVenueDto(v, includeUnpublishedMedia: canManageVenue);
+            }).ToList();
 
             return Results.Ok(dtos);
         })
@@ -42,7 +55,11 @@ public static class VenueEndpoints
         .Produces<List<VenueDto>>(StatusCodes.Status200OK);
 
         // 2. Get single venue by Id
-        group.MapGet("/{id:guid}", async (Guid id, CampusVenueDbContext dbContext) =>
+        group.MapGet("/{id:guid}", async (
+            Guid id,
+            CampusVenueDbContext dbContext,
+            FacilitiesAuthorizationService facilitiesAuth,
+            HttpContext httpContext) =>
         {
             var venue = await dbContext.Venues
                 .IncludeDetails()
@@ -54,7 +71,8 @@ public static class VenueEndpoints
                 return Results.NotFound(new { message = $"Venue with ID '{id}' was not found." });
             }
 
-            var dto = VenueMappingHelpers.MapToVenueDto(venue);
+            var canManage = await facilitiesAuth.CanManageVenueAsync(httpContext.User, id);
+            var dto = VenueMappingHelpers.MapToVenueDto(venue, includeUnpublishedMedia: canManage);
 
             return Results.Ok(dto);
         })

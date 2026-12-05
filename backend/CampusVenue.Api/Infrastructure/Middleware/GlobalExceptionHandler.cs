@@ -33,6 +33,11 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
 
         var (statusCode, title, type) = exception switch
         {
+            BadHttpRequestException badHttpEx => (
+                badHttpEx.StatusCode,
+                "Bad HTTP Request",
+                "https://campusvenue.internal/errors/bad-request"
+            ),
             ArgumentException => (
                 StatusCodes.Status400BadRequest,
                 "Invalid Argument",

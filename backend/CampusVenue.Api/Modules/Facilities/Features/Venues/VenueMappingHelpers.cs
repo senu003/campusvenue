@@ -1,5 +1,6 @@
 using CampusVenue.Api.Modules.Facilities.Domain;
 using CampusVenue.Api.Modules.Facilities.Features.Capabilities;
+using CampusVenue.Api.Modules.Facilities.Features.Media;
 using Microsoft.EntityFrameworkCore;
 
 namespace CampusVenue.Api.Modules.Facilities.Features.Venues;
@@ -16,10 +17,14 @@ internal static class VenueMappingHelpers
                 .ThenInclude(e => e.EquipmentType)
             .Include(v => v.AccessibilityFeatures)
                 .ThenInclude(a => a.AccessibilityFeature)
+            .Include(v => v.Media)
             .AsSplitQuery();
     }
 
-    public static VenueDto MapToVenueDto(Venue venue)
+    public static VenueDto MapToVenueDto(Venue venue) =>
+        MapToVenueDto(venue, includeUnpublishedMedia: false);
+
+    public static VenueDto MapToVenueDto(Venue venue, bool includeUnpublishedMedia)
     {
         var equipment = venue.Equipments?
             .OrderBy(e => e.EquipmentType?.Name ?? string.Empty)
@@ -29,6 +34,12 @@ internal static class VenueMappingHelpers
         var accessibility = venue.AccessibilityFeatures?
             .OrderBy(a => a.AccessibilityFeature?.Name ?? string.Empty)
             .Select(MapToAccessibilityDto)
+            .ToList() ?? [];
+
+        var media = venue.Media?
+            .Where(m => includeUnpublishedMedia || string.Equals(m.PublicationStatus, VenueMediaPublicationStatuses.Published, StringComparison.Ordinal))
+            .OrderBy(m => m.SortOrder)
+            .Select(MapToMediaDto)
             .ToList() ?? [];
 
         return new VenueDto(
@@ -59,9 +70,30 @@ internal static class VenueMappingHelpers
             venue.Building?.Name,
             venue.Building?.Code,
             equipment,
-            accessibility
+            accessibility,
+            media
         );
     }
+
+    public static VenueMediaDto MapToMediaDto(VenueMedia media) =>
+        new(
+            media.Id,
+            media.VenueId,
+            media.OriginalFileName,
+            media.ContentType,
+            media.SizeBytes,
+            media.Width,
+            media.Height,
+            media.SortOrder,
+            media.IsCover,
+            media.Caption,
+            media.AltText,
+            media.Category,
+            media.PublicationStatus,
+            media.UploadedAtUtc,
+            media.UpdatedAtUtc,
+            $"/api/venues/{media.VenueId}/media/{media.Id}/content"
+        );
 
     public static VenueEquipmentDto MapToEquipmentDto(VenueEquipment item) =>
         new(
