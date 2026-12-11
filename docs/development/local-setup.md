@@ -1,4 +1,4 @@
-﻿# CampusVenue — Local Developer Environment Setup
+# CampusVenue — Local Developer Environment Setup
 
 This guide walks you through setting up, configuring, and verifying the **CampusVenue** development environment on your local workstation.
 
@@ -77,18 +77,24 @@ Open your browser and navigate to `http://localhost:3000` to view the applicatio
 
 ---
 
-## 6. Verification Commands
+## 6. Developer Scripts & Verification Commands
 
-Run the full automated test suites to verify integrity:
+Use the repository PowerShell scripts from `E:\CampusVenue` (reusable in any terminal or after restarting Windows):
 
 ```powershell
-# Run backend tests (.NET 10 Container)
-docker run --rm -v "${PWD}/backend:/src" -w /src mcr.microsoft.com/dotnet/sdk:10.0-alpine dotnet test CampusVenue.sln
+# Diagnose SDKs, PATH resolution, Docker, PostgreSQL, and test config
+.\scripts\doctor.ps1
 
-# Run frontend tests
+# Prepare local environment (.env, .NET SDK user PATH, dev & isolated test DB)
+.\scripts\setup.ps1
+
+# Configure isolated test database (campusvenue_test) and run backend tests
+.\scripts\test-backend.ps1
+
+# Run frontend checks
 cd frontend
+npm run typecheck
+npm run lint
 npm run test
-
-# Run frontend production build
 npm run build
 ```

@@ -19,13 +19,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: campusvenue_dev
-          POSTGRES_USER: campusvenue_user
-          POSTGRES_PASSWORD: campusvenue_dev_secret_change_me
+          POSTGRES_DB: campusvenue_test
+          POSTGRES_USER: campusvenue_test_admin
+          POSTGRES_PASSWORD: campusvenue_ci_test_password
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd="pg_isready -U campusvenue_test_admin -d campusvenue_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -39,6 +39,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Verify .NET SDK
+        run: dotnet --info
+
       - name: Restore NuGet Packages
         run: dotnet restore backend/CampusVenue.sln
 
@@ -48,7 +51,7 @@ jobs:
       - name: Run Backend Tests
         run: dotnet test backend/CampusVenue.sln --no-build -c Release --verbosity normal
         env:
-          CAMPUSVENUE_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=campusvenue_dev;Username=campusvenue_user;Password=campusvenue_dev_secret_change_me
+          CAMPUSVENUE_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=campusvenue_test;Username=campusvenue_test_admin;Password=campusvenue_ci_test_password
 
   frontend-ci:
     name: Frontend Lint, Test & Build (Node 20)

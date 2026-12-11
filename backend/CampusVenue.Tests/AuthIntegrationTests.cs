@@ -19,6 +19,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Xunit;
 
 namespace CampusVenue.Tests;
@@ -40,16 +41,53 @@ public static class TestDatabaseHelper
     private static string ResolveConnectionString()
     {
         var envConn = Environment.GetEnvironmentVariable("CAMPUSVENUE_TEST_CONNECTION_STRING");
-        if (!string.IsNullOrWhiteSpace(envConn))
+        if (string.IsNullOrWhiteSpace(envConn) && OperatingSystem.IsWindows())
         {
-            return envConn;
+            envConn = Environment.GetEnvironmentVariable("CAMPUSVENUE_TEST_CONNECTION_STRING", EnvironmentVariableTarget.User);
         }
 
-        throw new InvalidOperationException(
-            "An explicit test database connection string must be configured via the 'CAMPUSVENUE_TEST_CONNECTION_STRING' " +
-            "environment variable to run integration tests against PostgreSQL. " +
-            "The application connection string ('ConnectionStrings__DefaultConnection') cannot be used for database tests. " +
-            "Example: $env:CAMPUSVENUE_TEST_CONNECTION_STRING = \"Host=localhost;Port=5433;Database=campusvenue_dev;Username=campusvenue_user;Password=...\"");
+        return ValidateConnectionString(envConn);
+    }
+
+    internal static string ValidateConnectionString(string? envConn)
+    {
+        if (string.IsNullOrWhiteSpace(envConn))
+        {
+            throw new InvalidOperationException(
+                "An explicit test database connection string must be configured via the 'CAMPUSVENUE_TEST_CONNECTION_STRING' " +
+                "environment variable to run integration tests against PostgreSQL. " +
+                "The application connection string ('ConnectionStrings__DefaultConnection') cannot be used for database tests. " +
+                "Run '.\\scripts\\test-backend.ps1' or set '$env:CAMPUSVENUE_TEST_CONNECTION_STRING' to an isolated test database " +
+                "(e.g., \"Host=127.0.0.1;Port=5434;Database=campusvenue_test;Username=campusvenue_test_admin;Password=<password>\").");
+        }
+
+        NpgsqlConnectionStringBuilder csb;
+        try
+        {
+            csb = new NpgsqlConnectionStringBuilder(envConn);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException(
+                "The 'CAMPUSVENUE_TEST_CONNECTION_STRING' environment variable is not a valid PostgreSQL connection string.",
+                ex);
+        }
+
+        var database = csb.Database?.Trim();
+        if (string.IsNullOrWhiteSpace(database))
+        {
+            throw new InvalidOperationException(
+                "The 'CAMPUSVENUE_TEST_CONNECTION_STRING' environment variable must explicitly specify an isolated test Database (for example 'campusvenue_test').");
+        }
+
+        if (string.Equals(database, "campusvenue_dev", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Refusing to run integration tests against the development database ('campusvenue_dev'). " +
+                "Configure 'CAMPUSVENUE_TEST_CONNECTION_STRING' to target an isolated test database such as 'campusvenue_test' (or run '.\\scripts\\test-backend.ps1').");
+        }
+
+        return envConn;
     }
 
     public static void EnsureMigrated(IServiceProvider? services = null)
@@ -953,5 +991,44 @@ public class ProductionCookieSecurityTests : IClassFixture<ProductionHttpsWebApp
         lowerCookie.Should().Contain("httponly");
         lowerCookie.Should().Contain("secure");
         lowerCookie.Should().Contain("samesite=lax");
+    }
+}
+
+public class TestDatabaseHelperTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ValidateConnectionString_WhenMissing_ThrowsInvalidOperationException(string? conn)
+    {
+        Action act = () => TestDatabaseHelper.ValidateConnectionString(conn);
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*CAMPUSVENUE_TEST_CONNECTION_STRING*");
+    }
+
+    [Theory]
+    [InlineData("Host=localhost;Port=5432;Database=campusvenue_dev;Username=campusvenue_user;Password=secret")]
+    [InlineData("Host=localhost;Port=5434;Database=CAMPUSVENUE_DEV;Username=campusvenue_test_admin;Password=secret")]
+    public void ValidateConnectionString_WhenTargetingDevelopmentDatabase_ThrowsInvalidOperationException(string conn)
+    {
+        Action act = () => TestDatabaseHelper.ValidateConnectionString(conn);
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*campusvenue_dev*");
+    }
+
+    [Fact]
+    public void ValidateConnectionString_WhenDatabaseIsMissing_ThrowsInvalidOperationException()
+    {
+        Action act = () => TestDatabaseHelper.ValidateConnectionString("Host=localhost;Port=5434;Username=campusvenue_test_admin;Password=secret");
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*isolated test Database*");
+    }
+
+    [Fact]
+    public void ValidateConnectionString_WhenIsolatedTestDatabase_ReturnsConnectionString()
+    {
+        const string conn = "Host=127.0.0.1;Port=5434;Database=campusvenue_test;Username=campusvenue_test_admin;Password=secret";
+        TestDatabaseHelper.ValidateConnectionString(conn).Should().Be(conn);
     }
 }
