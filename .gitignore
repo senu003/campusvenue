@@ -2,6 +2,7 @@
 
 # User-specific / Local Environment
 .env
+.env.test
 .env.local
 .env.*.local
 *.user

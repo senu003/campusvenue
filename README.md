@@ -377,14 +377,16 @@ dotnet ef migrations script --idempotent --project backend/CampusVenue.Api -o mi
 ## 15. Testing Commands
 
 ### Backend Automated Tests
-Execute the xUnit suite (database-backed tests require `CAMPUSVENUE_TEST_CONNECTION_STRING`):
+Execute the xUnit suite against the isolated `campusvenue_test` PostgreSQL container (`campusvenue-test-postgres`, port `5434`, never `campusvenue_dev`):
 ```powershell
-# On Host (Windows PowerShell):
-$env:CAMPUSVENUE_TEST_CONNECTION_STRING = "Host=localhost;Port=5433;Database=campusvenue_dev;Username=campusvenue_user;Password=campusvenue_dev_secret_change_me;Include Error Detail=true"
-dotnet test backend/CampusVenue.sln -c Release
+# Verify SDKs, Docker, PostgreSQL, and environment configuration:
+.\scripts\doctor.ps1
 
-# Or via official .NET 10 Container with Docker Compose database:
-docker run --rm -v "${PWD}/backend:/src" -w /src -e CAMPUSVENUE_TEST_CONNECTION_STRING="Host=host.docker.internal;Port=5432;Database=campusvenue_dev;Username=campusvenue_user;Password=campusvenue_dev_secret_change_me" mcr.microsoft.com/dotnet/sdk:10.0-alpine dotnet test CampusVenue.sln -c Release
+# Prepare local environment (user PATH, .env, dev & isolated test DB):
+.\scripts\setup.ps1
+
+# Configure isolated test DB automatically and run backend tests:
+.\scripts\test-backend.ps1
 ```
 
 ### Frontend Automated Tests & Linting
@@ -424,7 +426,7 @@ docker compose down -v
 
 CampusVenue includes a multi-job Continuous Integration pipeline implemented in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
-- **Backend CI Job**: Runs on Ubuntu with a managed PostgreSQL 16 service container (`services.postgres`), sets up .NET 10.0 SDK (`10.0.x`), restores NuGet dependencies, compiles in `Release` configuration, and executes all unit, integration, and security tests against the real PostgreSQL database.
+- **Backend CI Job**: Runs on Ubuntu with a dedicated PostgreSQL 16 test service container (`campusvenue_test`), sets up .NET 10.0 SDK (`10.0.x`, constrained by `global.json`), restores NuGet dependencies, compiles in `Release` configuration, and executes all unit, integration, and security tests against the isolated PostgreSQL test database.
 - **Frontend CI Job**: Sets up Node.js 20, runs clean install (`npm ci`), executes TypeScript linting, runs Vitest component tests, and builds the production distribution bundle.
 - **Infrastructure CI Job**: Runs `docker compose config` to guarantee Docker Compose syntax and service configurations remain valid.
 
