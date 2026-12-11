@@ -243,10 +243,10 @@ builder.Services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Medi
 builder.Services.AddSingleton<IMediaStorage>(sp =>
 {
     var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MediaStorageOptions>>().Value;
-    if (string.Equals(options.Provider, MediaStorageOptions.CloudflareR2Provider, StringComparison.OrdinalIgnoreCase))
+    var provider = options.Provider?.Trim();
+    if (string.Equals(provider, MediaStorageOptions.CloudflareR2Provider, StringComparison.OrdinalIgnoreCase))
     {
-        throw new NotSupportedException(
-            "VenueMediaStorage:Provider is set to 'CloudflareR2', but CloudflareR2MediaStorage is pending AWSSDK.S3 package installation and NuGet restore.");
+        return ActivatorUtilities.CreateInstance<CloudflareR2MediaStorage>(sp);
     }
 
     return ActivatorUtilities.CreateInstance<LocalFileMediaStorage>(sp);

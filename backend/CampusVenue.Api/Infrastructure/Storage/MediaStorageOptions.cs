@@ -119,8 +119,9 @@ public sealed class MediaStorageOptionsValidator : IValidateOptions<MediaStorage
         }
         else if (string.Equals(provider, MediaStorageOptions.CloudflareR2Provider, StringComparison.OrdinalIgnoreCase))
         {
-            if (string.IsNullOrWhiteSpace(options.R2.Endpoint) ||
-                !Uri.TryCreate(options.R2.Endpoint, UriKind.Absolute, out var endpointUri) ||
+            var endpoint = options.R2.Endpoint?.Trim();
+            if (string.IsNullOrWhiteSpace(endpoint) ||
+                !Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri) ||
                 !string.Equals(endpointUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             {
                 errors.Add("VenueMediaStorage:R2:Endpoint must be a valid https:// URL when Provider is 'CloudflareR2'.");

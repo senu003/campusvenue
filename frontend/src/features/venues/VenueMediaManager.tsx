@@ -31,6 +31,7 @@ import {
   VENUE_MEDIA_CATEGORIES,
   VENUE_MEDIA_PUBLICATION_STATUSES,
   formatFileSize,
+  getMediaContentUrl,
 } from './mediaUtils';
 import { VenueMediaUploader } from './VenueMediaUploader';
 
@@ -344,7 +345,7 @@ export const VenueMediaManager: React.FC<VenueMediaManagerProps> = ({
                   >
                     <div className="relative bg-slate-100">
                       <img
-                        src={item.contentUrl}
+                        src={getMediaContentUrl(item)}
                         alt={item.altText?.trim() || item.originalFileName}
                         className="w-full h-44 object-cover"
                       />

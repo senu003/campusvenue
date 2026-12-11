@@ -81,7 +81,7 @@ Phases 1-13 — Business Features:  [                    ] 0%   (Planned)
 | **Booking Confirmation & Overlap Constraints** | :white_check_mark: **Implemented & Verified** | Phase 1C.3 | Final coordinator booking confirmation, full occupied availability recheck, PostgreSQL btree_gist exclusion constraint on occupied time ranges, atomic reservation + notification transaction, idempotent retries. |
 | **Building Directory & Venue Assignment** | :white_check_mark: **Implemented & Verified** | Phase 2.1 | Building directory with normalized unique codes, nullable venue-building relationship, catalog building filter & badges, admin CRUD modals. |
 | **Structured Venue Capabilities** | :white_check_mark: **Implemented & Verified** | Phase 2.2.1 | Normalized `EquipmentType` & `AccessibilityFeature` catalogs, positive-quantity `VenueEquipment` & `VenueAccessibilityFeature` assignments, centralized Facilities authorization, `VenueCapabilitiesPanel` & `VenueCapabilitiesEditor`. |
-| **Venue Media Management** | :construction: **Local Storage Verified (R2 Deferred Pending NuGet)** | Phase 2.2.2 | `VenueMedia` gallery with captions, alt text, categories, draft/published visibility, cover uniqueness, streaming validation, durable deletion retry outbox, `LocalFileMediaStorage`, Docker named volume, and React gallery/uploader/manager UI (`CloudflareR2MediaStorage` pending `AWSSDK.S3` restore). |
+| **Venue Media Management** | :white_check_mark: **Implemented & Verified** | Phase 2.2.2 | `VenueMedia` gallery with captions, alt text, categories, draft/published visibility, cover uniqueness, streaming validation, durable deletion retry outbox, `LocalFileMediaStorage`, `CloudflareR2MediaStorage` (`AWSSDK.S3`), Docker named volume, and React gallery/uploader/manager UI. |
 | **Availability Calendar & Buffer Math** | :hourglass: *Planned* | Phase 3 | Timetable blockouts, setup/teardown buffers, recurring semester rules. |
 | **Coordinator Space Requests & Approvals** | :hourglass: *Planned* | Phase 4 | Reservation state machine, facility manager review queue, conflict alerts. |
 | **Explainable Venue Recommendations** | :hourglass: *Planned* | Phase 5 | Algorithmic space ranking with human-readable score rationales. |
@@ -270,7 +270,7 @@ CampusVenue uses environment variables for configuration. The table below lists 
 | `ConnectionStrings__DefaultConnection` | `Host=localhost;...` | PostgreSQL connection string for API. |
 | `VITE_API_BASE_URL` | `http://localhost:5000` | Backend API base URL for frontend client. |
 | `AllowedCorsOrigins` | `http://localhost:3000` | Whitelisted CORS origins for API requests. |
-| `VenueMediaStorage__Provider` | `Local` | Storage provider (`Local` active; `CloudflareR2` pending `AWSSDK.S3` restore). |
+| `VenueMediaStorage__Provider` | `Local` | Storage provider (`Local` default for development/testing; `CloudflareR2` for private R2 object storage). |
 | `VenueMediaStorage__R2__Endpoint` | `https://<account_id>.r2.cloudflarestorage.com` | Cloudflare R2 S3-compatible endpoint placeholder. |
 | `VenueMediaStorage__R2__BucketName` | `campusvenue-media` | Target private R2 bucket name. |
 | `VenueMediaStorage__R2__Region` | `auto` | Cloudflare R2 region (`auto`). |
@@ -285,7 +285,7 @@ CampusVenue uses environment variables for configuration. The table below lists 
    - Grant **Object Read & Write** permissions scoped strictly to the `campusvenue-media` bucket and record the S3 endpoint (`https://<account_id>.r2.cloudflarestorage.com`), Access Key ID, and Secret Access Key.
 3. **Configure Local Development (`LocalFileMediaStorage`)**:
    - Default configuration in `appsettings.Development.json` uses `"Provider": "Local"` and `"RootPath": "storage/venue-media"` under the `VenueMediaStorage` section (or `/app/storage/venue-media` backed by the `campusvenue_media` named Docker volume in `docker-compose.yml`).
-4. **Configure R2 Storage via .NET User Secrets / Environment Variables** *(when `AWSSDK.S3` is installed)*:
+4. **Configure R2 Storage via .NET User Secrets / Environment Variables**:
    ```powershell
    dotnet user-secrets set "VenueMediaStorage:Provider" "CloudflareR2" --project backend/CampusVenue.Api
    dotnet user-secrets set "VenueMediaStorage:R2:Endpoint" "https://<account_id>.r2.cloudflarestorage.com" --project backend/CampusVenue.Api
@@ -295,7 +295,7 @@ CampusVenue uses environment variables for configuration. The table below lists 
    dotnet user-secrets set "VenueMediaStorage:R2:SecretAccessKey" "<secret_access_key>" --project backend/CampusVenue.Api
    ```
    > [!NOTE]
-   > `CloudflareR2MediaStorage` is currently deferred until DNS/network connectivity to `api.nuget.org` is restored and `AWSSDK.S3` can be added and restored cleanly. Keep `VenueMediaStorage:Provider` set to `Local` until R2 integration is implemented; setting `VenueMediaStorage:Provider` to `CloudflareR2` validates all `VenueMediaStorage:R2:*` settings on startup and fails fast until the SDK adapter is wired.
+   > Keeping `VenueMediaStorage:Provider` set to `Local` remains the default in `appsettings*.json` and `.env.example`. When set to `CloudflareR2`, `MediaStorageOptionsValidator` validates all `VenueMediaStorage:R2:*` settings (`https://` `Endpoint`, `BucketName`, `Region`, `AccessKeyId`, `SecretAccessKey`) at startup via `.ValidateOnStart()`.
 5. **Test an Upload & Authorized Retrieval**:
    - Sign in as an MFA-verified `UniversityAdmin` or assigned `FacilityAdmin`, open **Venues & Availability** &rarr; **Calendar & Rules** &rarr; **Photo Gallery**, upload a JPEG/PNG/WebP photo, verify metadata/caption editing, and confirm `GET /api/venues/{venueId}/media/{mediaId}/content` streams bytes with `200 OK` (`403 Forbidden` for `Draft` photos accessed by non-managers).
 
@@ -504,13 +504,13 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
 
 ## 21. Project Status & Known Limitations
 
-- **Current Status**: **Phase 2.2.1 Completed & Verified; Phase 2.2.2 Venue Media Management Verified with Local Storage (Cloudflare R2 SDK Adapter Deferred Pending NuGet Restore)**.
+- **Current Status**: **Phase 2.2.2 Completed & Verified (Venue Media Management with `LocalFileMediaStorage` and `CloudflareR2MediaStorage`)**.
 - **Implemented Capabilities**:
   - ASP.NET Core Identity authentication with same-origin HttpOnly cookies (`CampusVenue.Auth`), MFA enrollment with local vector QR codes, recovery codes, and `UniversityAdminWithMfa` policy.
   - Operator-only administrative elevation CLI and audited staff role management (`FacilityAdmin`, `EventCoordinator`) with concurrency conflict detection.
   - Unified venue catalog supporting central halls (*Civil Auditorium / J.G. Hall*) and department rooms (*Faculty of Business Room 101*) with operating hours, building directory assignment, and configurable buffers.
   - Structured venue capabilities (`EquipmentType`, `VenueEquipment`, `AccessibilityFeature`, `VenueAccessibilityFeature`) with normalized unique catalog codes, positive equipment quantities, active/inactive catalog lifecycle, safe deletion, atomic idempotent capability replacement, and reusable `VenueCapabilitiesPanel` / `VenueCapabilitiesEditor` UI components.
-  - Venue media management (`VenueMedia`, `PendingMediaDeletion`, `IMediaStorage`, `LocalFileMediaStorage`, `MediaDeletionService`, `PendingMediaDeletionWorker`) with streaming image signature/dimension validation, captions, alt text, categories, `Draft`/`Published` visibility, cover uniqueness, Docker named volume `campusvenue_media`, and `VenueMediaGallery` / `VenueMediaUploader` / `VenueMediaManager` UI components.
+  - Venue media management (`VenueMedia`, `PendingMediaDeletion`, `IMediaStorage`, `LocalFileMediaStorage`, `CloudflareR2MediaStorage`, `MediaDeletionService`, `PendingMediaDeletionWorker`) with streaming image signature/dimension validation, captions, alt text, categories, `Draft`/`Published` visibility, cover uniqueness, Docker named volume `campusvenue_media`, and `VenueMediaGallery` / `VenueMediaUploader` / `VenueMediaManager` UI components.
   - Verified calendar coverages and facility-scoped blockouts (preventing unassigned facility staff from modifying other venues).
   - Temporal availability engine calculating full occupied intervals (`[Start - Setup, End + Cleanup]`), detecting direct and buffer-only collisions, and returning `Available`, `Unavailable`, or `Availability unverified`.
   - General venue rules management (`GeneralRules` text on `Venue`) protected by `FacilitiesAuthorizationService` (`UniversityAdminWithMfa` or assigned `FacilityAdmin`).
@@ -519,7 +519,7 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
   - Interactive React catalog view with building filter, venue media gallery/lightbox, structured capability panels, live availability drawer, submission modal, "My Requests" tracker, "Review Queue" dashboard, and management subviews.
 - **Known Limitations & Planned Scope**:
   - Pending booking requests do not block the availability calendar.
-  - `CloudflareR2MediaStorage` implementation requires restoring `AWSSDK.S3` once `api.nuget.org` connectivity is available.
+  - Live Cloudflare R2 bucket upload/download/delete verification against `campusvenue-media` requires user-provided credentials and manual verification (automated CI verifies `CloudflareR2MediaStorage` against a controlled HTTP/S3 server).
   - Asynchronous thumbnail generation is deferred to a dedicated follow-up improvement.
 
 ---

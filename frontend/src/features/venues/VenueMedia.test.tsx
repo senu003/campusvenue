@@ -4,6 +4,7 @@ import { VenueMediaGallery } from './VenueMediaGallery';
 import { VenueMediaUploader } from './VenueMediaUploader';
 import { VenueMediaManager } from './VenueMediaManager';
 import { VenuesScreen } from './VenuesScreen';
+import { getMediaContentUrl } from './mediaUtils';
 import * as api from './api';
 import * as usersApi from '../users/api';
 import type { VenueDto, VenueMediaDto } from './types';
@@ -127,14 +128,14 @@ describe('Venue Media Components', () => {
     rerender(<VenueMediaGallery venueName="J.G. Hall" media={sampleMedia} />);
     expect(screen.getByTestId('venue-media-gallery')).toBeInTheDocument();
     expect(screen.getByTestId('gallery-cover-badge')).toHaveTextContent('Cover Photo');
-    expect(screen.getByTestId('gallery-active-image')).toHaveAttribute('src', sampleMedia[0].contentUrl);
+    expect(screen.getByTestId('gallery-active-image')).toHaveAttribute('src', getMediaContentUrl(sampleMedia[0]));
     expect(screen.getByTestId('gallery-active-image')).toHaveAttribute('alt', 'View of the main stage inside J.G. Hall');
     expect(screen.getByTestId('gallery-active-category')).toHaveTextContent('Stage');
     expect(screen.getByTestId('gallery-active-caption')).toHaveTextContent('Main auditorium stage and podium setup');
 
     // Switch via thumbnail
     fireEvent.click(screen.getByTestId('gallery-thumb-media-2'));
-    expect(screen.getByTestId('gallery-active-image')).toHaveAttribute('src', sampleMedia[1].contentUrl);
+    expect(screen.getByTestId('gallery-active-image')).toHaveAttribute('src', getMediaContentUrl(sampleMedia[1]));
     expect(screen.getByTestId('gallery-active-category')).toHaveTextContent('Seating');
 
     // Open and close lightbox
@@ -233,6 +234,7 @@ describe('Venue Media Components', () => {
       ...sampleMedia[0],
       originalFileName: 'replaced-stage.webp',
       contentType: 'image/webp',
+      updatedAtUtc: '2026-12-03T11:30:00Z',
     });
     const deleteSpy = vi.spyOn(api, 'deleteVenueMedia').mockImplementation(async (_v, id) => {
       currentMedia = currentMedia.filter((m) => m.id !== id);
@@ -295,12 +297,17 @@ describe('Venue Media Components', () => {
       });
     });
 
-    // Replace media-1
+    // Replace media-1 and verify cache-busting src version updates immediately
     const replacementFile = new File([new Uint8Array([1, 2, 3])], 'replaced-stage.webp', { type: 'image/webp' });
     fireEvent.change(screen.getByTestId('replace-input-media-1'), { target: { files: [replacementFile] } });
     await waitFor(() => {
       expect(replaceSpy).toHaveBeenCalledWith('venue-jg-hall', 'media-1', replacementFile);
       expect(screen.getByText('replaced-stage.webp')).toBeInTheDocument();
+      const replacedCardImg = screen.getByTestId('media-card-media-1').querySelector('img');
+      expect(replacedCardImg).toHaveAttribute(
+        'src',
+        '/api/venues/venue-jg-hall/media/media-1/content?v=2026-12-03T11%3A30%3A00Z'
+      );
     });
 
     // Delete with confirmation
@@ -389,5 +396,28 @@ describe('Venue Media Components', () => {
       expect(screen.getByTestId('venue-media-manager')).toBeInTheDocument();
       expect(screen.getByTestId('venue-media-uploader')).toBeInTheDocument();
     });
+  });
+
+  it('builds cache-busted media content URLs for gallery and manager images', () => {
+    expect(
+      getMediaContentUrl({
+        contentUrl: '/api/venues/v1/media/m1/content',
+        updatedAtUtc: '2026-12-09T12:00:00Z',
+      })
+    ).toBe('/api/venues/v1/media/m1/content?v=2026-12-09T12%3A00%3A00Z');
+
+    expect(
+      getMediaContentUrl({
+        contentUrl: '/api/venues/v1/media/m1/content?size=thumb',
+        updatedAtUtc: '2026-12-09T12:00:00Z',
+      })
+    ).toBe('/api/venues/v1/media/m1/content?size=thumb&v=2026-12-09T12%3A00%3A00Z');
+
+    expect(
+      getMediaContentUrl({
+        contentUrl: '/api/venues/v1/media/m1/content',
+        updatedAtUtc: '   ',
+      })
+    ).toBe('/api/venues/v1/media/m1/content');
   });
 });

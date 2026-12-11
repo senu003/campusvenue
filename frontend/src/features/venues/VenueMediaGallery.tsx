@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { VenueMediaDto } from './types';
-import { formatFileSize } from './mediaUtils';
+import { formatFileSize, getMediaContentUrl } from './mediaUtils';
 
 interface VenueMediaGalleryProps {
   venueName?: string;
@@ -120,7 +120,7 @@ export const VenueMediaGallery: React.FC<VenueMediaGalleryProps> = ({
         className="mt-2.5 flex items-center gap-2.5 p-2 rounded-md bg-gray-50 border border-gray-100"
       >
         <img
-          src={coverItem.contentUrl}
+          src={getMediaContentUrl(coverItem)}
           alt={venueName ? `${venueName} cover photograph` : coverItem.originalFileName}
           className="h-12 w-16 object-cover rounded border border-gray-200 shrink-0 bg-white"
         />
@@ -181,7 +181,7 @@ export const VenueMediaGallery: React.FC<VenueMediaGalleryProps> = ({
       <div className="relative rounded-lg overflow-hidden border border-gray-200 bg-slate-900">
         <img
           data-testid="gallery-active-image"
-          src={activeItem.contentUrl}
+          src={getMediaContentUrl(activeItem)}
           alt={
             activeItem.altText?.trim() ||
             (venueName ? `${venueName} — ${activeItem.originalFileName}` : activeItem.originalFileName)
@@ -288,7 +288,7 @@ export const VenueMediaGallery: React.FC<VenueMediaGalleryProps> = ({
                 }`}
               >
               <img
-                src={item.contentUrl}
+                src={getMediaContentUrl(item)}
                 alt={item.altText?.trim() || item.originalFileName}
                 className="h-16 w-full object-cover bg-gray-100"
               />
@@ -334,7 +334,7 @@ export const VenueMediaGallery: React.FC<VenueMediaGalleryProps> = ({
             </div>
             <div className="relative flex items-center justify-center bg-black rounded-lg overflow-hidden max-h-[75vh]">
               <img
-                src={activeItem.contentUrl}
+                src={getMediaContentUrl(activeItem)}
                 alt={activeItem.altText?.trim() || activeItem.originalFileName}
                 className="max-h-[72vh] w-auto object-contain"
               />

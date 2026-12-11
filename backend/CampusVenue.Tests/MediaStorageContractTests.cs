@@ -126,10 +126,10 @@ public class MediaStorageContractTests
 
         var validR2 = validator.Validate(null, new MediaStorageOptions
         {
-            Provider = MediaStorageOptions.CloudflareR2Provider,
+            Provider = "  CloudflareR2  ",
             R2 = new CloudflareR2Options
             {
-                Endpoint = "https://example-account.r2.cloudflarestorage.com",
+                Endpoint = "  https://example-account.r2.cloudflarestorage.com  ",
                 BucketName = "campusvenue-media",
                 Region = "auto",
                 AccessKeyId = "test-access-key",
@@ -137,6 +137,49 @@ public class MediaStorageContractTests
             }
         });
         validR2.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LocalFileMediaStorage_ValidatesContentArgumentsMatchingR2Contract()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cv_contract_args_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            IMediaStorage storage = CreateLocalStorage(tempDir);
+            const string key = "venues/v1/valid.png";
+
+            Func<Task> nullContent = () => storage.SaveAsync(key, null!, "image/png", 3);
+            Func<Task> emptyContentType = () => storage.SaveAsync(key, new MemoryStream([1, 2, 3]), "   ", 3);
+            Func<Task> negativeLength = () => storage.SaveAsync(key, new MemoryStream([1, 2, 3]), "image/png", -1);
+
+            await nullContent.Should().ThrowAsync<ArgumentNullException>();
+            await emptyContentType.Should().ThrowAsync<ArgumentException>();
+            await negativeLength.Should().ThrowAsync<ArgumentOutOfRangeException>();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("../secret.png")]
+    [InlineData("venues/../secret.png")]
+    [InlineData("venues/./secret.png")]
+    [InlineData("/venues/leading.png")]
+    [InlineData("venues/trailing/")]
+    [InlineData("venues\\backslash.png")]
+    [InlineData("venues:colon.png")]
+    [InlineData("venues/file\0name.png")]
+    [InlineData("venues/with space.png")]
+    public void MediaStorageKeyValidator_RejectsUnsafeOrMalformedKeys(string invalidKey)
+    {
+        Action act = () => MediaStorageKeyValidator.ValidateAndSplitSegments(invalidKey);
+        act.Should().Throw<ArgumentException>();
     }
 
     private sealed class TestHostEnvironment : IHostEnvironment

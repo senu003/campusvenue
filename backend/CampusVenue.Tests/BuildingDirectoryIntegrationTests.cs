@@ -22,6 +22,9 @@ using Xunit;
 
 namespace CampusVenue.Tests;
 
+// Serialize against other booking/calendar integration classes so PostgreSQL SERIALIZABLE
+// confirmations do not trigger cross-venue 40001 SSI aborts on small shared tables.
+[Collection("SequentialFacilitiesReservations")]
 public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicationFactory>
 {
     private readonly TestWebApplicationFactory _factory;
@@ -242,6 +245,8 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         return output.ToArray();
     }
 
+    private static string CreateUniqueCode(string prefix) => $"{prefix}-{Guid.NewGuid():N}".ToUpperInvariant();
+
     [Fact]
     public async Task CreateBuilding_AuthorizedAdminWithCompletedMfa_Returns201Created_AndNormalizesCode()
     {
@@ -250,7 +255,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
         var (csrf, _) = await GetAntiforgeryTokensAsync(adminClient);
 
-        var uniqueCode = $"BLD-{Guid.NewGuid():N}"[..8].ToLowerInvariant();
+        var uniqueCode = CreateUniqueCode("BLD").ToLowerInvariant();
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/buildings")
         {
             Content = JsonContent.Create(new CreateBuildingRequest("Sumanadasa Building", $"  {uniqueCode}  "))
@@ -278,7 +283,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
 
-        var code = $"DUP-{Guid.NewGuid():N}"[..8].ToUpperInvariant();
+        var code = CreateUniqueCode("DUP");
         var req1 = new HttpRequestMessage(HttpMethod.Post, "/api/buildings")
         {
             Content = JsonContent.Create(new CreateBuildingRequest("Building One", code))
@@ -333,8 +338,8 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminEmail = $"admin-bld-upd-{Guid.NewGuid():N}@campus.internal";
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
 
-        var codeA = $"BLD-A-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
-        var codeB = $"BLD-B-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var codeA = CreateUniqueCode("BLD-A");
+        var codeB = CreateUniqueCode("BLD-B");
 
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
         var reqA = new HttpRequestMessage(HttpMethod.Post, "/api/buildings")
@@ -375,7 +380,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminEmail = $"admin-bld-same-{Guid.NewGuid():N}@campus.internal";
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
 
-        var code = $"BLD-S-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var code = CreateUniqueCode("BLD-S");
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
         var req1 = new HttpRequestMessage(HttpMethod.Post, "/api/buildings")
         {
@@ -455,7 +460,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
 
         // Create building
-        var bldCode = $"BLD-ASN-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var bldCode = CreateUniqueCode("BLD-ASN");
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
         var bldReq = new HttpRequestMessage(HttpMethod.Post, "/api/buildings")
         {
@@ -467,7 +472,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var bld = await bldResp.Content.ReadFromJsonAsync<BuildingDto>();
 
         // Create venue
-        var venueCode = $"V-ASN-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var venueCode = CreateUniqueCode("V-ASN");
         var (csrf2, _) = await GetAntiforgeryTokensAsync(adminClient);
         var venueReq = new HttpRequestMessage(HttpMethod.Post, "/api/venues")
         {
@@ -518,8 +523,8 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
 
         // Create two buildings
-        var code1 = $"BLD-1-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
-        var code2 = $"BLD-2-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var code1 = CreateUniqueCode("BLD-1");
+        var code2 = CreateUniqueCode("BLD-2");
 
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
         var bld1Req = new HttpRequestMessage(HttpMethod.Post, "/api/buildings") { Content = JsonContent.Create(new CreateBuildingRequest("Building One", code1)) };
@@ -532,7 +537,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var bld2 = await (await adminClient.SendAsync(bld2Req)).Content.ReadFromJsonAsync<BuildingDto>();
 
         // Create venue
-        var vCode = $"V-RE-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var vCode = CreateUniqueCode("V-RE");
         var (csrf3, _) = await GetAntiforgeryTokensAsync(adminClient);
         var vReq = new HttpRequestMessage(HttpMethod.Post, "/api/venues")
         {
@@ -573,7 +578,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminEmail = $"admin-nobld-{Guid.NewGuid():N}@campus.internal";
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
 
-        var vCode = $"V-NB-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var vCode = CreateUniqueCode("V-NB");
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
         var vReq = new HttpRequestMessage(HttpMethod.Post, "/api/venues")
         {
@@ -633,7 +638,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var coordClient = await CreateAuthenticatedClientAsync(coordEmail, "P@ssword123!", CampusRoles.EventCoordinator);
 
         // 1. Create a venue without a building
-        var venueCode = $"V-HIST-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var venueCode = CreateUniqueCode("V-HIST");
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
         var createVenueReq = new HttpRequestMessage(HttpMethod.Post, "/api/venues")
         {
@@ -729,7 +734,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var origResId = confirmedDto.ConfirmedReservationId!.Value;
 
         // 7. Admin creates building and assigns venue to building
-        var bldCode = $"BLD-H-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var bldCode = CreateUniqueCode("BLD-H");
         var (csrf7, _) = await GetAntiforgeryTokensAsync(adminClient);
         var bldReq = new HttpRequestMessage(HttpMethod.Post, "/api/buildings")
         {
@@ -773,7 +778,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         var adminEmail = $"admin-bld-cnt-{Guid.NewGuid():N}@campus.internal";
         var adminClient = await CreateAdminWithMfaClientAsync(adminEmail, "P@ssword123!");
 
-        var bldCode = $"BLD-C-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var bldCode = CreateUniqueCode("BLD-C");
         var (csrf1, _) = await GetAntiforgeryTokensAsync(adminClient);
         var bldReq = new HttpRequestMessage(HttpMethod.Post, "/api/buildings")
         {
@@ -785,7 +790,7 @@ public class BuildingDirectoryIntegrationTests : IClassFixture<TestWebApplicatio
         // Create 2 venues assigned to this building
         for (int i = 1; i <= 2; i++)
         {
-            var vCode = $"V-C{i}-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+            var vCode = CreateUniqueCode($"V-C{i}");
             var (csrf, _) = await GetAntiforgeryTokensAsync(adminClient);
             var vReq = new HttpRequestMessage(HttpMethod.Post, "/api/venues")
             {

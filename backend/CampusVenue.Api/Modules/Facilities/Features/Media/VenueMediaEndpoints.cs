@@ -104,6 +104,10 @@ public static class VenueMediaEndpoints
             httpContext.Response.Headers["Cache-Control"] = isPublishedMedia
                 ? "private, max-age=3600"
                 : "no-store";
+            if (!fileResult.Stream.CanSeek && fileResult.ContentLength.HasValue)
+            {
+                httpContext.Response.ContentLength = fileResult.ContentLength.Value;
+            }
 
             return Results.File(
                 fileResult.Stream,
