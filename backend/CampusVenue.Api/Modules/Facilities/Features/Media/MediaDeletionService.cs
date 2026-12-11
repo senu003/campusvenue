@@ -47,34 +47,59 @@ public sealed class MediaDeletionService
         string storageKey,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _mediaStorage.DeleteAsync(storageKey, cancellationToken);
+        var deleted = false;
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
 
-            var entry = await _dbContext.PendingMediaDeletions
-                .FirstOrDefaultAsync(p => p.Id == pendingDeletionId, cancellationToken);
-            if (entry != null)
+        await strategy.ExecuteAsync(async () =>
+        {
+            deleted = false;
+            _dbContext.ChangeTracker.Clear();
+
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            var entry = (await _dbContext.PendingMediaDeletions
+                .FromSqlInterpolated($"""
+                    SELECT id, storage_key, reason, attempt_count, last_error, created_at_utc, last_attempted_at_utc, next_retry_at_utc
+                    FROM pending_media_deletions
+                    WHERE id = {pendingDeletionId}
+                    FOR UPDATE SKIP LOCKED
+                    """)
+                .ToListAsync(cancellationToken))
+                .SingleOrDefault();
+
+            if (entry == null)
             {
-                _dbContext.PendingMediaDeletions.Remove(entry);
-                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.RollbackAsync(cancellationToken);
+                return;
             }
 
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Immediate media deletion failed for pending deletion {PendingDeletionId}; scheduled for retry.",
-                pendingDeletionId);
+            try
+            {
+                await _mediaStorage.DeleteAsync(entry.StorageKey, cancellationToken);
+                _dbContext.PendingMediaDeletions.Remove(entry);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                deleted = true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Immediate media deletion failed for pending deletion {PendingDeletionId}; scheduled for retry.",
+                    pendingDeletionId);
 
-            await RecordFailureAsync(_dbContext, pendingDeletionId, ex.Message, cancellationToken);
-            return false;
-        }
+                ApplyFailureBackoff(entry, ex.Message);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                deleted = false;
+            }
+        });
+
+        return deleted;
     }
 
     public async Task TryCleanupRollbackAsync(
@@ -100,31 +125,86 @@ public sealed class MediaDeletionService
         int batchSize = 25,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
-        var query = _dbContext.PendingMediaDeletions.AsQueryable();
-        if (!forceAll)
+        if (batchSize <= 0)
         {
-            query = query.Where(p => p.NextRetryAtUtc <= now);
+            return new RetryPendingDeletionsResponse(0, 0, 0);
         }
-
-        var dueItems = await query
-            .OrderBy(p => p.NextRetryAtUtc)
-            .Take(batchSize)
-            .ToListAsync(cancellationToken);
 
         var succeeded = 0;
         var failed = 0;
+        var attemptedIds = new List<Guid>();
 
-        foreach (var item in dueItems)
+        for (var i = 0; i < batchSize; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            var outcome = await TryClaimAndProcessNextPendingDeletionAsync(
+                forceAll,
+                attemptedIds,
+                cancellationToken);
+
+            if (outcome == ClaimedDeletionOutcome.NoneAvailable)
+            {
+                break;
+            }
+
+            if (outcome == ClaimedDeletionOutcome.Succeeded)
+            {
+                succeeded++;
+            }
+            else
+            {
+                failed++;
+            }
+        }
+
+        return new RetryPendingDeletionsResponse(succeeded + failed, succeeded, failed);
+    }
+
+    private async Task<ClaimedDeletionOutcome> TryClaimAndProcessNextPendingDeletionAsync(
+        bool forceAll,
+        List<Guid> attemptedIds,
+        CancellationToken cancellationToken)
+    {
+        var outcome = ClaimedDeletionOutcome.NoneAvailable;
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+
+        await strategy.ExecuteAsync(async () =>
+        {
+            outcome = ClaimedDeletionOutcome.NoneAvailable;
+            _dbContext.ChangeTracker.Clear();
+
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            var now = DateTime.UtcNow;
+            var excludedIds = attemptedIds.ToArray();
+
+            var item = (await _dbContext.PendingMediaDeletions
+                .FromSqlInterpolated($"""
+                    SELECT id, storage_key, reason, attempt_count, last_error, created_at_utc, last_attempted_at_utc, next_retry_at_utc
+                    FROM pending_media_deletions
+                    WHERE ({forceAll} OR next_retry_at_utc <= {now})
+                      AND NOT (id = ANY({excludedIds}))
+                    ORDER BY next_retry_at_utc ASC
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                    """)
+                .ToListAsync(cancellationToken))
+                .SingleOrDefault();
+
+            if (item == null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
 
             try
             {
                 await _mediaStorage.DeleteAsync(item.StorageKey, cancellationToken);
                 _dbContext.PendingMediaDeletions.Remove(item);
                 await _dbContext.SaveChangesAsync(cancellationToken);
-                succeeded++;
+                await transaction.CommitAsync(cancellationToken);
+                outcome = ClaimedDeletionOutcome.Succeeded;
             }
             catch (OperationCanceledException)
             {
@@ -132,7 +212,6 @@ public sealed class MediaDeletionService
             }
             catch (Exception ex)
             {
-                failed++;
                 _logger.LogWarning(
                     ex,
                     "Retry deletion attempt {Attempt} failed for pending deletion {PendingDeletionId}.",
@@ -141,10 +220,24 @@ public sealed class MediaDeletionService
 
                 ApplyFailureBackoff(item, ex.Message);
                 await _dbContext.SaveChangesAsync(cancellationToken);
-            }
-        }
+                await transaction.CommitAsync(cancellationToken);
+                if (!attemptedIds.Contains(item.Id))
+                {
+                    attemptedIds.Add(item.Id);
+                }
 
-        return new RetryPendingDeletionsResponse(dueItems.Count, succeeded, failed);
+                outcome = ClaimedDeletionOutcome.Failed;
+            }
+        });
+
+        return outcome;
+    }
+
+    private enum ClaimedDeletionOutcome
+    {
+        NoneAvailable = 0,
+        Succeeded = 1,
+        Failed = 2
     }
 
     private async Task PersistOutboxInIsolatedScopeAsync(string storageKey, string reason, string errorMessage)
@@ -173,24 +266,6 @@ public sealed class MediaDeletionService
         {
             _logger.LogError(persistEx, "Failed to persist durable deletion retry record during rollback.");
         }
-    }
-
-    private static async Task RecordFailureAsync(
-        CampusVenueDbContext dbContext,
-        Guid pendingDeletionId,
-        string errorMessage,
-        CancellationToken cancellationToken)
-    {
-        var entry = await dbContext.PendingMediaDeletions
-            .FirstOrDefaultAsync(p => p.Id == pendingDeletionId, cancellationToken);
-
-        if (entry == null)
-        {
-            return;
-        }
-
-        ApplyFailureBackoff(entry, errorMessage);
-        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private static void ApplyFailureBackoff(PendingMediaDeletion entry, string errorMessage)

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
 namespace CampusVenue.Api.Infrastructure.Storage;
@@ -7,7 +6,7 @@ namespace CampusVenue.Api.Infrastructure.Storage;
 /// Local filesystem implementation of <see cref="IMediaStorage"/> for development and testing.
 /// Enforces strict key validation, path-traversal prevention, and atomic temp-file writes.
 /// </summary>
-public sealed partial class LocalFileMediaStorage : IMediaStorage
+public sealed class LocalFileMediaStorage : IMediaStorage
 {
     private readonly string _rootPath;
     private readonly string _rootPathWithSeparator;
@@ -42,6 +41,14 @@ public sealed partial class LocalFileMediaStorage : IMediaStorage
     {
         cancellationToken.ThrowIfCancellationRequested();
         var targetPath = ResolveSafePath(storageKey);
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
+
+        if (contentLength.HasValue && contentLength.Value < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(contentLength), "Content length cannot be negative.");
+        }
+
         var targetDir = Path.GetDirectoryName(targetPath)
             ?? throw new InvalidOperationException("Target storage directory could not be resolved.");
 
@@ -112,29 +119,7 @@ public sealed partial class LocalFileMediaStorage : IMediaStorage
 
     internal string ResolveSafePath(string storageKey)
     {
-        if (string.IsNullOrWhiteSpace(storageKey))
-        {
-            throw new ArgumentException("Storage key cannot be empty.", nameof(storageKey));
-        }
-
-        if (storageKey.Contains('\\') || storageKey.Contains(':') || storageKey.Contains('\0'))
-        {
-            throw new ArgumentException("Storage key contains forbidden path characters.", nameof(storageKey));
-        }
-
-        if (storageKey.StartsWith('/') || storageKey.EndsWith('/'))
-        {
-            throw new ArgumentException("Storage key cannot start or end with '/'.", nameof(storageKey));
-        }
-
-        var segments = storageKey.Split('/');
-        foreach (var segment in segments)
-        {
-            if (string.IsNullOrEmpty(segment) || segment is "." or ".." || !SafeSegmentRegex().IsMatch(segment))
-            {
-                throw new ArgumentException("Storage key contains invalid path segments.", nameof(storageKey));
-            }
-        }
+        var segments = MediaStorageKeyValidator.ValidateAndSplitSegments(storageKey);
 
         var relativePath = string.Join(Path.DirectorySeparatorChar, segments);
         var fullPath = Path.GetFullPath(Path.Combine(_rootPath, relativePath));
@@ -165,7 +150,4 @@ public sealed partial class LocalFileMediaStorage : IMediaStorage
             _logger.LogWarning(ex, "Failed to remove temporary upload file.");
         }
     }
-
-    [GeneratedRegex("^[a-zA-Z0-9._-]+$", RegexOptions.Compiled)]
-    private static partial Regex SafeSegmentRegex();
 }

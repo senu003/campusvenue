@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
@@ -1007,6 +1008,124 @@ public class VenueMediaIntegrationTests : IClassFixture<TestWebApplicationFactor
         }
     }
 
+    [Fact]
+    public async Task ConcurrentOutboxWorkers_ClaimDisjointEntriesWithoutDuplicateDeletesOrConcurrencyErrors()
+    {
+        var keyPrefix = $"venues/00112233445566778899aabbccddeeff/concurrent-{Guid.NewGuid():N}";
+        string[] expectedKeys = [$"{keyPrefix}-1.png", $"{keyPrefix}-2.png", $"{keyPrefix}-3.png"];
+        var deletedKeys = new ConcurrentQueue<string>();
+        var firstWorkerEnteredDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstWorkerDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callNumber = 0;
+
+        var coordinatedStorage = new DelegateDeleteMediaStorage(async (key, ct) =>
+        {
+            if (key.StartsWith(keyPrefix, StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref callNumber) == 1)
+                {
+                    firstWorkerEnteredDelete.TrySetResult();
+                    await releaseFirstWorkerDelete.Task.WaitAsync(ct);
+                }
+
+                deletedKeys.Enqueue(key);
+            }
+        });
+
+        using var customFactory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                var storageDescriptor = services.Single(d => d.ServiceType == typeof(IMediaStorage));
+                services.Remove(storageDescriptor);
+                services.AddSingleton<IMediaStorage>(coordinatedStorage);
+            });
+        });
+
+        var baseTime = DateTime.UtcNow.AddMinutes(-5);
+        await using (var seedScope = customFactory.Services.CreateAsyncScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<CampusVenueDbContext>();
+            for (var i = 0; i < expectedKeys.Length; i++)
+            {
+                var entry = MediaDeletionService.CreateOutboxEntry(expectedKeys[i], "Deleted");
+                entry.NextRetryAtUtc = baseTime.AddSeconds(i);
+                db.PendingMediaDeletions.Add(entry);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        using var scope1 = customFactory.Services.CreateScope();
+        using var scope2 = customFactory.Services.CreateScope();
+        var worker1 = scope1.ServiceProvider.GetRequiredService<MediaDeletionService>();
+        var worker2 = scope2.ServiceProvider.GetRequiredService<MediaDeletionService>();
+
+        var worker1Task = worker1.RetryPendingDeletionsAsync(forceAll: false, batchSize: 10);
+        await firstWorkerEnteredDelete.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // While worker 1 holds the FOR UPDATE lock on entry #1, worker 2 skips it and drains entries #2 and #3
+        var worker2Result = await worker2.RetryPendingDeletionsAsync(forceAll: false, batchSize: 10);
+        releaseFirstWorkerDelete.TrySetResult();
+        var worker1Result = await worker1Task;
+
+        worker1Result.FailedCount.Should().Be(0);
+        worker2Result.FailedCount.Should().Be(0);
+        (worker1Result.SucceededCount + worker2Result.SucceededCount).Should().BeGreaterThanOrEqualTo(expectedKeys.Length);
+
+        var ourDeletions = deletedKeys.Where(k => expectedKeys.Contains(k)).ToList();
+        ourDeletions.Should().HaveCount(expectedKeys.Length);
+        ourDeletions.Should().BeEquivalentTo(expectedKeys);
+
+        await using (var verifyScope = customFactory.Services.CreateAsyncScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<CampusVenueDbContext>();
+            var remaining = await db.PendingMediaDeletions
+                .Where(p => expectedKeys.Contains(p.StorageKey))
+                .ToListAsync();
+            remaining.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentDeleteRequests_AndLocalRangeRequest_MaintainConsistencyAndPartialContentSupport()
+    {
+        var adminClient1 = await CreateAdminWithMfaClientAsync($"admin-concdel1-{Guid.NewGuid():N}@campus.internal", "P@ssword123!");
+        var adminClient2 = await CreateAdminWithMfaClientAsync($"admin-concdel2-{Guid.NewGuid():N}@campus.internal", "P@ssword123!");
+        var venue = await CreateVenueAsync(adminClient1, "Concurrency Range Venue");
+        var pngBytes = CreateValidPng(320, 240);
+
+        var uploadResp = await SendMultipartWithCsrfAsync(
+            adminClient1,
+            HttpMethod.Post,
+            $"/api/venues/{venue.Id}/media",
+            ("files", "range-target.png", "image/png", pngBytes));
+        uploadResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var uploaded = (await uploadResp.Content.ReadFromJsonAsync<List<VenueMediaDto>>())!;
+        var media = uploaded[0];
+
+        // Local filesystem media supports HTTP Range requests (206 Partial Content)
+        var rangeReq = new HttpRequestMessage(HttpMethod.Get, media.ContentUrl);
+        rangeReq.Headers.Range = new RangeHeaderValue(0, 9);
+        var rangeResp = await adminClient1.SendAsync(rangeReq);
+        rangeResp.StatusCode.Should().Be(HttpStatusCode.PartialContent);
+        rangeResp.Content.Headers.ContentRange.Should().NotBeNull();
+        rangeResp.Content.Headers.ContentRange!.From.Should().Be(0);
+        rangeResp.Content.Headers.ContentRange.To.Should().Be(9);
+        rangeResp.Content.Headers.ContentRange.Length.Should().Be(pngBytes.Length);
+        (await rangeResp.Content.ReadAsByteArrayAsync()).Should().Equal(pngBytes[..10]);
+
+        // Concurrent DELETE requests for the same media item -> one 204 NoContent, one 404 NotFound, zero 500s
+        var deleteTask1 = SendWithCsrfAsync(adminClient1, HttpMethod.Delete, $"/api/venues/{venue.Id}/media/{media.Id}");
+        var deleteTask2 = SendWithCsrfAsync(adminClient2, HttpMethod.Delete, $"/api/venues/{venue.Id}/media/{media.Id}");
+        var responses = await Task.WhenAll(deleteTask1, deleteTask2);
+
+        responses.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.NoContent, HttpStatusCode.NotFound]);
+
+        var remaining = await adminClient1.GetFromJsonAsync<List<VenueMediaDto>>($"/api/venues/{venue.Id}/media");
+        remaining.Should().BeEmpty();
+    }
+
     private async Task<HttpClient> CreateAdminWithMfaClientForFactoryAsync(
         WebApplicationFactory<Program> factory,
         string email)
@@ -1147,6 +1266,25 @@ public class VenueMediaIntegrationTests : IClassFixture<TestWebApplicationFactor
             }
             return _inner.DeleteAsync(storageKey, cancellationToken);
         }
+    }
+
+    private sealed class DelegateDeleteMediaStorage : IMediaStorage
+    {
+        private readonly Func<string, CancellationToken, Task> _onDelete;
+
+        public DelegateDeleteMediaStorage(Func<string, CancellationToken, Task> onDelete)
+        {
+            _onDelete = onDelete;
+        }
+
+        public Task SaveAsync(string storageKey, Stream content, string contentType, long? contentLength = null, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<MediaFileStreamResult?> OpenReadAsync(string storageKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult<MediaFileStreamResult?>(null);
+
+        public Task DeleteAsync(string storageKey, CancellationToken cancellationToken = default) =>
+            _onDelete(storageKey, cancellationToken);
     }
 
     private sealed class SimpleHostEnv : IHostEnvironment

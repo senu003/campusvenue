@@ -65,7 +65,7 @@ flowchart TB
 
     subgraph DataLayer ["Data & Storage Layer"]
         PG[("PostgreSQL 16+\n(Relational Storage, Row-Level Locking,\nMedia Metadata & Deletion Retry Outbox)")]
-        OBJ["Media Storage Abstraction (IMediaStorage)\n(LocalFileMediaStorage Active; CloudflareR2MediaStorage Pending AWSSDK.S3)"]
+        OBJ["Media Storage Abstraction (IMediaStorage)\n(LocalFileMediaStorage & CloudflareR2MediaStorage via AWSSDK.S3)"]
     end
 
     SPA -->|"HTTPS / REST (JSON) + WSS (SignalR)"| API

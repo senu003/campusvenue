@@ -18,6 +18,7 @@ using Xunit;
 
 namespace CampusVenue.Tests;
 
+[Collection("SequentialFacilitiesReservations")]
 public class VenueAvailabilityIntegrationTests : IClassFixture<TestWebApplicationFactory>
 {
     private readonly TestWebApplicationFactory _factory;

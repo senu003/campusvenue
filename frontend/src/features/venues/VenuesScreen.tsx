@@ -33,6 +33,7 @@ import { VenueCapabilitiesPanel } from './VenueCapabilitiesPanel';
 import { VenueCapabilitiesEditor } from './VenueCapabilitiesEditor';
 import { VenueMediaGallery } from './VenueMediaGallery';
 import { VenueMediaManager } from './VenueMediaManager';
+import { CreateVenueModal } from './CreateVenueModal';
 import { fetchUserDirectory } from '../users/api';
 import type { UserDirectoryItem } from '../users/types';
 import { useAuth } from '../auth/useAuth';
@@ -131,6 +132,7 @@ export const VenuesScreen: React.FC = () => {
   const [loadingBuildings, setLoadingBuildings] = useState<boolean>(false);
 
   // Building modals state (UniversityAdmin with MFA)
+  const [showCreateVenueModal, setShowCreateVenueModal] = useState<boolean>(false);
   const [showCreateBuildingModal, setShowCreateBuildingModal] = useState<boolean>(false);
   const [buildingNameInput, setBuildingNameInput] = useState<string>('');
   const [buildingCodeInput, setBuildingCodeInput] = useState<string>('');
@@ -199,19 +201,36 @@ export const VenuesScreen: React.FC = () => {
     isUniAdmin || (user && selectedVenue?.managers?.some((m) => m.userId === user.id))
   );
 
-  const refreshVenues = async () => {
+  const refreshVenues = async (preferredVenueId?: string, fallbackVenue?: VenueDto) => {
     try {
       const data = await fetchVenues();
-      setVenues(data);
-      if (data.length > 0 && !selectedVenueId) {
-        setSelectedVenueId(data[0].id);
-        populateVenueRulesForm(data[0]);
-      } else if (selectedVenueId) {
-        const current = data.find((v) => v.id === selectedVenueId);
+      const nextVenues =
+        preferredVenueId && fallbackVenue && !data.some((v) => v.id === preferredVenueId)
+          ? [...data, fallbackVenue]
+          : data;
+      setVenues(nextVenues);
+      const targetId = preferredVenueId ?? selectedVenueId;
+      if (nextVenues.length > 0 && !targetId) {
+        setSelectedVenueId(nextVenues[0].id);
+        populateVenueRulesForm(nextVenues[0]);
+      } else if (targetId) {
+        const current = nextVenues.find((v) => v.id === targetId);
         if (current) populateVenueRulesForm(current);
       }
     } catch (err: unknown) {
-      setVenuesError(err instanceof Error ? err.message : 'Failed to load venues.');
+      if (fallbackVenue) {
+        setVenues((prev) =>
+          prev.some((v) => v.id === fallbackVenue.id) ? prev : [...prev, fallbackVenue]
+        );
+        populateVenueRulesForm(fallbackVenue);
+        setManagementError(
+          err instanceof Error
+            ? `Venue created, but refreshing the full list failed: ${err.message}`
+            : 'Venue created, but refreshing the full list failed.'
+        );
+      } else {
+        setVenuesError(err instanceof Error ? err.message : 'Failed to load venues.');
+      }
     } finally {
       setLoadingVenues(false);
     }
@@ -332,6 +351,37 @@ export const VenuesScreen: React.FC = () => {
       }
       refreshBuildings();
     }
+  };
+
+  const handleOpenCreateVenueModal = () => {
+    if (!isUniAdmin) return;
+    setShowCreateVenueModal(true);
+    void refreshBuildings();
+  };
+
+  const handleCloseCreateVenueModal = () => {
+    setShowCreateVenueModal(false);
+  };
+
+  const handleVenueCreated = async (createdVenue: VenueDto) => {
+    setSelectedVenueId(createdVenue.id);
+    setSetupMinutes(createdVenue.defaultSetupMinutes);
+    setCleanupMinutes(createdVenue.defaultCleanupMinutes);
+    populateVenueRulesForm(createdVenue);
+    setAvailabilityResult(null);
+    setCheckError(null);
+    setManagementError(null);
+    setManagementSubView('calendar');
+    setActiveTab('management');
+
+    await Promise.all([
+      refreshVenues(createdVenue.id, createdVenue),
+      refreshBuildings(),
+      refreshManagementData(createdVenue.id),
+    ]);
+
+    setManagementSuccess(`Venue "${createdVenue.name}" (${createdVenue.code}) created successfully.`);
+    setShowCreateVenueModal(false);
   };
 
   const handleOpenCreateBuildingModal = () => {
@@ -731,61 +781,75 @@ export const VenuesScreen: React.FC = () => {
           </p>
         </div>
 
-        {/* View Navigation Tabs */}
-        <div className="flex flex-wrap rounded-md shadow-sm border border-gray-200 p-1 bg-gray-50 gap-1">
-          <button
-            type="button"
-            onClick={() => handleTabChange('catalog')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-              activeTab === 'catalog'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            Catalog & Availability
-          </button>
-          {user && (
+        {/* Actions & View Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-2">
+          {isUniAdmin && (
             <button
               type="button"
-              onClick={() => handleTabChange('my-requests')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1 ${
-                activeTab === 'my-requests'
+              data-testid="open-create-venue-modal"
+              onClick={handleOpenCreateVenueModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create Venue
+            </button>
+          )}
+
+          <div className="flex flex-wrap rounded-md shadow-sm border border-gray-200 p-1 bg-gray-50 gap-1">
+            <button
+              type="button"
+              onClick={() => handleTabChange('catalog')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                activeTab === 'catalog'
                   ? 'bg-white text-indigo-700 shadow-sm'
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              <ClipboardList className="h-3.5 w-3.5" />
-              My Requests
+              Catalog & Availability
             </button>
-          )}
-          {isFacilityStaff && (
-            <button
-              type="button"
-              onClick={() => handleTabChange('review-queue')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1 ${
-                activeTab === 'review-queue'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <CalendarCheck className="h-3.5 w-3.5" />
-              Review Queue
-            </button>
-          )}
-          {isFacilityStaff && (
-            <button
-              type="button"
-              onClick={() => handleTabChange('management')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1 ${
-                activeTab === 'management'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <Settings className="h-3.5 w-3.5" />
-              Calendar & Rules
-            </button>
-          )}
+            {user && (
+              <button
+                type="button"
+                onClick={() => handleTabChange('my-requests')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1 ${
+                  activeTab === 'my-requests'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+                My Requests
+              </button>
+            )}
+            {isFacilityStaff && (
+              <button
+                type="button"
+                onClick={() => handleTabChange('review-queue')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1 ${
+                  activeTab === 'review-queue'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <CalendarCheck className="h-3.5 w-3.5" />
+                Review Queue
+              </button>
+            )}
+            {isFacilityStaff && (
+              <button
+                type="button"
+                onClick={() => handleTabChange('management')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1 ${
+                  activeTab === 'management'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Calendar & Rules
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1907,13 +1971,21 @@ export const VenuesScreen: React.FC = () => {
               {/* Venue Selector Row */}
               <div className="bg-white p-4 rounded-lg border border-gray-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <label className="text-xs font-semibold text-gray-700">Managing Venue:</label>
+                  <label htmlFor="managing-venue-select" className="text-xs font-semibold text-gray-700">
+                    Managing Venue:
+                  </label>
                   <select
+                    id="managing-venue-select"
+                    data-testid="managing-venue-select"
                     value={selectedVenueId}
                     onChange={(e) => {
-                      setSelectedVenueId(e.target.value);
-                      const current = venues.find((v) => v.id === e.target.value);
+                      const nextId = e.target.value;
+                      setSelectedVenueId(nextId);
+                      const current = venues.find((v) => v.id === nextId);
                       if (current) populateVenueRulesForm(current);
+                      if (nextId) {
+                        void refreshManagementData(nextId);
+                      }
                     }}
                     className="text-xs rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                   >
@@ -2812,6 +2884,18 @@ export const VenuesScreen: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* CREATE VENUE MODAL (UniversityAdmin with MFA) */}
+      {isUniAdmin && (
+        <CreateVenueModal
+          isOpen={showCreateVenueModal}
+          canCreateVenue={isUniAdmin}
+          buildings={buildings}
+          loadingBuildings={loadingBuildings}
+          onClose={handleCloseCreateVenueModal}
+          onCreated={handleVenueCreated}
+        />
       )}
 
       {/* CREATE BUILDING MODAL (UniversityAdmin with MFA) */}

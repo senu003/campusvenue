@@ -192,6 +192,25 @@ export interface AssignVenueBuildingPayload {
   buildingId: string | null;
 }
 
+export type VenueType = 'Central' | 'Departmental';
+
+export interface CreateVenuePayload {
+  name: string;
+  code: string;
+  type: VenueType;
+  managingUnit: string;
+  capacity: number;
+  operatingHoursStart: string;
+  operatingHoursEnd: string;
+  minNoticeHours: number;
+  defaultSetupMinutes: number;
+  defaultCleanupMinutes: number;
+  maxBookingHours: number;
+  requiresEventApproval: boolean;
+  generalRules: string | null;
+  buildingId: string | null;
+}
+
 export interface UpdateVenueRulesPayload {
   operatingHoursStart: string;
   operatingHoursEnd: string;

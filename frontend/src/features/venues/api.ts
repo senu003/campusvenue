@@ -1,5 +1,6 @@
 import type {
   VenueDto,
+  CreateVenuePayload,
   UpdateVenueRulesPayload,
   CheckAvailabilityRequest,
   CheckAvailabilityResponse,
@@ -49,6 +50,16 @@ export class VenueAuthError extends Error {
     super(message);
     this.name = 'VenueAuthError';
     this.statusCode = 401;
+  }
+}
+
+export class VenueConflictError extends Error {
+  statusCode: number;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'VenueConflictError';
+    this.statusCode = 409;
   }
 }
 
@@ -802,11 +813,22 @@ async function getAntiforgeryHeader(): Promise<string> {
 async function parseErrorResponse(response: Response, fallbackMessage: string): Promise<string> {
   const errorData = await response.json().catch(() => null);
   if (errorData && typeof errorData === 'object') {
-    if ('message' in errorData && typeof errorData.message === 'string') {
+    if ('message' in errorData && typeof errorData.message === 'string' && errorData.message.trim()) {
       return errorData.message;
     }
-    if ('detail' in errorData && typeof errorData.detail === 'string') {
+    if ('detail' in errorData && typeof errorData.detail === 'string' && errorData.detail.trim()) {
       return errorData.detail;
+    }
+    if ('errors' in errorData && errorData.errors && typeof errorData.errors === 'object') {
+      const firstErrors = Object.values(errorData.errors as Record<string, unknown>)
+        .flat()
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+      if (firstErrors.length > 0) {
+        return firstErrors[0];
+      }
+    }
+    if ('title' in errorData && typeof errorData.title === 'string' && errorData.title.trim()) {
+      return errorData.title;
     }
   }
   return fallbackMessage;
@@ -818,6 +840,7 @@ async function requestJson<T>(
     method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
     body?: unknown;
     forbiddenMessage?: string;
+    conflictMessage?: string;
     fallbackError: string;
   }
 ): Promise<T> {
@@ -853,6 +876,11 @@ async function requestJson<T>(
     throw new VenueForbiddenError(detail);
   }
 
+  if (response.status === 409 && options.conflictMessage) {
+    const message = await parseErrorResponse(response, options.conflictMessage);
+    throw new VenueConflictError(message);
+  }
+
   if (!response.ok) {
     const message = await parseErrorResponse(response, `${options.fallbackError} (HTTP ${response.status})`);
     throw new Error(message);
@@ -863,6 +891,17 @@ async function requestJson<T>(
   }
 
   return response.json();
+}
+
+export function createVenue(payload: CreateVenuePayload): Promise<VenueDto> {
+  return requestJson<VenueDto>('/api/venues', {
+    method: 'POST',
+    body: payload,
+    forbiddenMessage:
+      'You are not authorized to create venues. UniversityAdmin role with completed MFA is required.',
+    conflictMessage: `A venue with code '${payload.code.trim().toUpperCase()}' already exists.`,
+    fallbackError: 'Failed to create venue',
+  });
 }
 
 export function fetchEquipmentTypes(includeInactive = false): Promise<EquipmentTypeDto[]> {
