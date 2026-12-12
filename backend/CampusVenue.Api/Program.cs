@@ -6,6 +6,9 @@ using CampusVenue.Api.Infrastructure.Email;
 using CampusVenue.Api.Infrastructure.Health;
 using CampusVenue.Api.Infrastructure.Middleware;
 using CampusVenue.Api.Infrastructure.Storage;
+using CampusVenue.Api.Modules.Events.Features.Management;
+using CampusVenue.Api.Modules.Events.Features.Sessions;
+using CampusVenue.Api.Modules.Events.Services;
 using CampusVenue.Api.Modules.Facilities.Features.Availability;
 using CampusVenue.Api.Modules.Facilities.Features.Buildings;
 using CampusVenue.Api.Modules.Facilities.Features.Calendar;
@@ -264,6 +267,11 @@ builder.Services.AddScoped<VenueRecommendationService>();
 builder.Services.AddScoped<BookingConfirmationService>();
 builder.Services.AddScoped<IConfirmedReservationLookupService, ConfirmedReservationLookupService>();
 
+// 16. Events Services
+builder.Services.AddScoped<EventsAuthorizationService>();
+builder.Services.AddScoped<EventManagementService>();
+builder.Services.AddScoped<EventSessionService>();
+
 var app = builder.Build();
 
 // Pipeline Configuration
@@ -338,6 +346,8 @@ app.MapCalendarEndpoints();
 app.MapAvailabilityEndpoints();
 app.MapVenueRecommendationEndpoints();
 app.MapBookingRequestEndpoints();
+app.MapEventManagementEndpoints();
+app.MapEventSessionEndpoints();
 
 app.Run();
 
