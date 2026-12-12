@@ -485,6 +485,7 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
   - [ADR 0006: CI/CD & Initial Container Strategy](docs/architecture/adr/0006-ci-cd-and-deployment-strategy.md)
 - **Developer Guides**:
   - [Local Development Setup](docs/development/local-setup.md)
+  - [Realistic Demo Dataset & Browser Testing Guide](docs/development/demo-data.md)
   - [Coding & Naming Conventions](docs/development/conventions.md)
   - [Testing & Quality Assurance Strategy](docs/testing/testing-strategy.md)
   - [Docker & Container Infrastructure Guide](docs/deployment/docker-compose-guide.md)

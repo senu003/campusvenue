@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using CampusVenue.Api.Common;
 using CampusVenue.Api.Infrastructure.Data;
+using CampusVenue.Api.Infrastructure.Development;
 using CampusVenue.Api.Infrastructure.Email;
 using CampusVenue.Api.Infrastructure.Health;
 using CampusVenue.Api.Infrastructure.Middleware;
@@ -297,6 +298,12 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
+
+// Explicit development-only demo data CLI (--seed-demo-data / --clean-demo-data); exits immediately before any startup seeders or server start.
+if (await DemoDataCliHandler.TryExecuteAsync(app.Services, app.Environment, args, app.Configuration, app.Logger))
+{
+    return;
+}
 
 // Seed default institutional roles if not present
 await IdentityRoleSeeder.SeedRolesAsync(app.Services);
