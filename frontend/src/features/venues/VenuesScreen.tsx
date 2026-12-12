@@ -65,7 +65,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-export const VenuesScreen: React.FC = () => {
+export interface VenuesScreenProps {
+  onCreateEventFromReservation?: (confirmedReservationId: string) => void;
+}
+
+export const VenuesScreen: React.FC<VenuesScreenProps> = ({ onCreateEventFromReservation }) => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'catalog' | 'recommendations' | 'my-requests' | 'review-queue' | 'management'>('catalog');
 
@@ -1696,9 +1700,21 @@ export const VenuesScreen: React.FC = () => {
                               This reservation is legally confirmed and officially blocked on the campus calendar.
                             </p>
                             {req.confirmedReservationId && (
-                              <p className="text-emerald-700 text-[10px]">
-                                Ready for event creation: Use Reservation ID <span className="font-mono font-medium">{req.confirmedReservationId}</span> to associate your event.
-                              </p>
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <p className="text-emerald-700 text-[10px]">
+                                  Ready for event creation: Use Reservation ID <span className="font-mono font-medium">{req.confirmedReservationId}</span> to associate your event.
+                                </p>
+                                {onCreateEventFromReservation && isEventCoordinator && (
+                                  <button
+                                    type="button"
+                                    data-testid={`create-event-from-reservation-${req.confirmedReservationId}`}
+                                    onClick={() => onCreateEventFromReservation(req.confirmedReservationId!)}
+                                    className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-semibold shadow-xs cursor-pointer"
+                                  >
+                                    Create / Manage Event
+                                  </button>
+                                )}
+                              </div>
                             )}
                             {req.confirmedAtUtc && (
                               <p className="text-gray-500 text-[10px]">
