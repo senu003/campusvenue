@@ -58,8 +58,12 @@ University campuses house hundreds of diverse physical venues—historic auditor
 ## 5. Implemented vs. Planned Features
 
 ```
-Phase 0 — Enterprise Foundation:  [====================] 100% (Completed & Verified)
-Phases 1-13 — Business Features:  [                    ] 0%   (Planned)
+Phase 0 — Enterprise Foundation:        [====================] 100% (Completed & Verified)
+Phase 1 (1A–1C) — Auth, RBAC, Pilot:    [====================] 100% (Completed & Verified)
+Phase 2 (2.1–2.2) — Buildings/Media:    [====================] 100% (Completed & Verified)
+Phases 3–4 — Availability & Approvals:  [==================--] Core Delivered via Phase 1C (Recurring rules & SignalR deferred)
+Phase 5 — Venue Recommendations:        [====================] 100% (Completed & Verified)
+Phases 6–13 — Events, Seating, Ops:     [                    ]   0% (Planned)
 ```
 
 | Capability | Status | Target Milestone | Description |
@@ -82,9 +86,9 @@ Phases 1-13 — Business Features:  [                    ] 0%   (Planned)
 | **Building Directory & Venue Assignment** | :white_check_mark: **Implemented & Verified** | Phase 2.1 | Building directory with normalized unique codes, nullable venue-building relationship, catalog building filter & badges, admin CRUD modals. |
 | **Structured Venue Capabilities** | :white_check_mark: **Implemented & Verified** | Phase 2.2.1 | Normalized `EquipmentType` & `AccessibilityFeature` catalogs, positive-quantity `VenueEquipment` & `VenueAccessibilityFeature` assignments, centralized Facilities authorization, `VenueCapabilitiesPanel` & `VenueCapabilitiesEditor`. |
 | **Venue Media Management** | :white_check_mark: **Implemented & Verified** | Phase 2.2.2 | `VenueMedia` gallery with captions, alt text, categories, draft/published visibility, cover uniqueness, streaming validation, durable deletion retry outbox, `LocalFileMediaStorage`, `CloudflareR2MediaStorage` (`AWSSDK.S3`), Docker named volume, and React gallery/uploader/manager UI. |
-| **Availability Calendar & Buffer Math** | :hourglass: *Planned* | Phase 3 | Timetable blockouts, setup/teardown buffers, recurring semester rules. |
-| **Coordinator Space Requests & Approvals** | :hourglass: *Planned* | Phase 4 | Reservation state machine, facility manager review queue, conflict alerts. |
-| **Explainable Venue Recommendations** | :hourglass: *Planned* | Phase 5 | Algorithmic space ranking with human-readable score rationales. |
+| **Availability Calendar & Buffer Math** | :white_check_mark: **Core Delivered via Phase 1C.1 & 1C.3** | Phase 3 | Timetable blockouts, maintenance windows, and `[Start - Setup, End + Cleanup)` buffer interval math delivered via Phase 1C.1 & 1C.3; recurring semester rules remain *Planned*. |
+| **Coordinator Space Requests & Approvals** | :white_check_mark: **Delivered via Phase 1C.2 & 1C.3** | Phase 4 | Reservation state machine, manager review queue, outbox email (`DevMailbox`), and GiST conflict prevention delivered via Phase 1C.2 & 1C.3; live SignalR & SMTP relay planned in Phase 10. |
+| **Explainable Venue Recommendations** | :white_check_mark: **Implemented & Verified** | Phase 5 | Deterministic rule-based filtering & 100-point scoring (`POST /api/venues/recommendations`), capacity/equipment/accessibility/availability matching, rejection rationales, and React `VenueRecommendationsPanel`. |
 | **Event Creation & Publication** | :hourglass: *Planned* | Phase 6 | Multi-session events, public campus calendar, draft/publish lifecycle. |
 | **Participant Registration & Tickets** | :hourglass: *Planned* | Phase 7 | Admission modes (assigned vs. general vs. open), digital tickets, QR codes. |
 | **Interactive 2D Hall Layout Editor** | :hourglass: *Planned* | Phase 8 | SVG/Canvas layout designer, seat tiers, sections, immutable layout versions. |
@@ -177,8 +181,8 @@ backend/CampusVenue.Api/
 ├── Modules/                         # Business modules (defined in Modules/MODULES.md)
 │   ├── Identity/                    # (Phase 1A/1B) Authentication & RBAC
 │   ├── Organizations/               # (Phase 1C) Faculties, departments, societies
-│   ├── Facilities/                  # (Phase 2) Buildings, rooms, equipment
-│   ├── Reservations/                # (Phases 3-4) Booking workflows & conflict math
+│   ├── Facilities/                  # (Phases 1C, 2, 5) Buildings, rooms, capabilities, media, availability & recommendations
+│   ├── Reservations/                # (Phase 1C.2–1C.3) Booking workflows, approvals & exclusion constraints
 │   ├── Events/                      # (Phase 6) Event publishing & sessions
 │   ├── Registrations/               # (Phase 7) Participant tickets & admission modes
 │   ├── Seating/                     # (Phases 8-9) 2D vector layouts & seat holds
@@ -445,11 +449,11 @@ CampusVenue includes a multi-job Continuous Integration pipeline implemented in 
 
 CampusVenue adheres to a structured, 13-phase engineering roadmap:
 - **Phase 0 (Completed & Verified)**: Enterprise Foundation, Rules, Architecture, CI, and Documentation.
-- **Phase 1**: Identity, Roles, and University Organizations (Decomposed into Slices 1A, 1B, 1C).
-- **Phase 2**: Buildings and Reservable Spaces.
-- **Phase 3**: Availability Calendar and Scheduling Buffer Constraints.
-- **Phase 4**: Coordinator Space Requests and Approval Workflow.
-- **Phase 5**: Explainable Hall Recommendation Engine.
+- **Phase 1 (Completed & Verified)**: Identity, Roles, and Revised Booking Pilot (Slices 1A, 1B, 1C).
+- **Phase 2 (Completed & Verified)**: Buildings, Structured Capabilities, and Venue Media (`LocalFileMediaStorage` & `CloudflareR2MediaStorage`).
+- **Phase 3 (Core Delivered via Phase 1C.1 & 1C.3)**: Availability Calendar and Scheduling Buffer Constraints (recurring semester rules remain planned).
+- **Phase 4 (Delivered via Phase 1C.2 & 1C.3)**: Coordinator Space Requests and Approval Workflow (live SignalR/SMTP relay planned in Phase 10).
+- **Phase 5 (Completed & Verified)**: Explainable Venue Recommendations Engine (`POST /api/venues/recommendations` & `VenueRecommendationsPanel`).
 - **Phase 6**: Event Creation and Multi-Session Publication.
 - **Phase 7**: Participant Registration and Admission Modes.
 - **Phase 8**: Interactive 2D Hall Layout Editor.
@@ -497,6 +501,7 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
   - [Phase 1C Slice 3 Completion Report (Booking Confirmation & Overlap Constraints)](docs/progress/phase-1c-slice3-completion.md)
   - [Phase 2.2.1 Completion Report (Structured Venue Capabilities)](docs/progress/phase-2-2-1-completion.md)
   - [Phase 2.2.2 Completion Report (Venue Media Management)](docs/progress/phase-2-2-2-completion.md)
+  - [Phase 5 Completion Report (Explainable Venue Recommendations)](docs/progress/phase-5-completion.md)
 - **Governance**:
   - [Antigravity Engineering Directives](AGENTS.md)
   - [Contributing Guidelines](CONTRIBUTING.md)
@@ -506,7 +511,7 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
 
 ## 21. Project Status & Known Limitations
 
-- **Current Status**: **Phase 2.2.2 Completed & Verified (Venue Media Management with `LocalFileMediaStorage` and `CloudflareR2MediaStorage`)**.
+- **Current Status**: **Phase 5 Completed & Verified (Explainable Venue Recommendations Engine)**; **Phase 2.2.2 Cloudflare R2 Live Integration Verified**.
 - **Implemented Capabilities**:
   - ASP.NET Core Identity authentication with same-origin HttpOnly cookies (`CampusVenue.Auth`), MFA enrollment with local vector QR codes, recovery codes, and `UniversityAdminWithMfa` policy.
   - Operator-only administrative elevation CLI and audited staff role management (`FacilityAdmin`, `EventCoordinator`) with concurrency conflict detection.
@@ -515,14 +520,17 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
   - Venue media management (`VenueMedia`, `PendingMediaDeletion`, `IMediaStorage`, `LocalFileMediaStorage`, `CloudflareR2MediaStorage`, `MediaDeletionService`, `PendingMediaDeletionWorker`) with streaming image signature/dimension validation, captions, alt text, categories, `Draft`/`Published` visibility, cover uniqueness, Docker named volume `campusvenue_media`, and `VenueMediaGallery` / `VenueMediaUploader` / `VenueMediaManager` UI components.
   - Verified calendar coverages and facility-scoped blockouts (preventing unassigned facility staff from modifying other venues).
   - Temporal availability engine calculating full occupied intervals (`[Start - Setup, End + Cleanup]`), detecting direct and buffer-only collisions, and returning `Available`, `Unavailable`, or `Availability unverified`.
+  - Deterministic explainable venue recommendations (`POST /api/venues/recommendations`) reusing `AvailabilityService` and `FacilitiesAuthorizationService`, scoring eligible venues on a transparent 100-point rubric (`Capacity Fit`, `Equipment Match`, `Accessibility Fit`, `Schedule & Buffer Fit`, `Readiness & Preferences`) with structured rejection reasons and React `VenueRecommendationsPanel` integration.
   - General venue rules management (`GeneralRules` text on `Venue`) protected by `FacilitiesAuthorizationService` (`UniversityAdminWithMfa` or assigned `FacilityAdmin`).
   - Booking request submission, manager review queue, condition negotiation, final coordinator booking confirmation, and PostgreSQL `btree_gist` exclusion constraints (`confirmed_reservations`).
   - Forward-only EF Core migrations through `20261205164302_AddVenueMediaMetadataAndDeletionQueue` with snake_case tables, check constraints, unique indexes, and foreign keys.
-  - Interactive React catalog view with building filter, venue media gallery/lightbox, structured capability panels, live availability drawer, submission modal, "My Requests" tracker, "Review Queue" dashboard, and management subviews.
+  - Interactive React catalog view with building filter, venue media gallery/lightbox, structured capability panels, explainable venue finder, live availability drawer, submission modal, "My Requests" tracker, "Review Queue" dashboard, and management subviews.
 - **Known Limitations & Planned Scope**:
   - Pending booking requests do not block the availability calendar.
-  - Live Cloudflare R2 bucket upload/download/delete verification against `campusvenue-media` requires user-provided credentials and manual verification (automated CI verifies `CloudflareR2MediaStorage` against a controlled HTTP/S3 server).
+  - Recurring semester calendar block rules (from legacy Phase 3 wording) are not yet implemented; calendar blocks represent discrete UTC time windows.
+  - Live Cloudflare R2 object storage integration has been verified by the developer with user-provided credentials; CI/automated tests continue using `ControlledS3Server` and `LocalFileMediaStorage` so no cloud credentials are needed in automation.
   - Asynchronous thumbnail generation is deferred to a dedicated follow-up improvement.
+  - Geographic/proximity ranking is intentionally excluded because `Building` entities do not yet store campus coordinates or floor/zone metadata.
 
 ---
 

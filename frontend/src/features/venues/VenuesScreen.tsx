@@ -33,6 +33,7 @@ import { VenueCapabilitiesPanel } from './VenueCapabilitiesPanel';
 import { VenueCapabilitiesEditor } from './VenueCapabilitiesEditor';
 import { VenueMediaGallery } from './VenueMediaGallery';
 import { VenueMediaManager } from './VenueMediaManager';
+import { VenueRecommendationsPanel } from './VenueRecommendationsPanel';
 import { CreateVenueModal } from './CreateVenueModal';
 import { fetchUserDirectory } from '../users/api';
 import type { UserDirectoryItem } from '../users/types';
@@ -61,11 +62,12 @@ import {
   UserPlus,
   Search,
   Edit2,
+  Sparkles,
 } from 'lucide-react';
 
 export const VenuesScreen: React.FC = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'catalog' | 'my-requests' | 'review-queue' | 'management'>('catalog');
+  const [activeTab, setActiveTab] = useState<'catalog' | 'recommendations' | 'my-requests' | 'review-queue' | 'management'>('catalog');
 
   // Venues state
   const [venues, setVenues] = useState<VenueDto[]>([]);
@@ -339,7 +341,7 @@ export const VenuesScreen: React.FC = () => {
   }, []);
 
   // Tab change handlers
-  const handleTabChange = (tab: 'catalog' | 'my-requests' | 'review-queue' | 'management') => {
+  const handleTabChange = (tab: 'catalog' | 'recommendations' | 'my-requests' | 'review-queue' | 'management') => {
     setActiveTab(tab);
     if (tab === 'my-requests' && user) {
       refreshMyRequests();
@@ -350,7 +352,31 @@ export const VenuesScreen: React.FC = () => {
         refreshManagementData(selectedVenueId);
       }
       refreshBuildings();
+    } else if (tab === 'recommendations') {
+      refreshBuildings();
     }
+  };
+
+  const handleSelectRecommendedVenueInCatalog = (venue: VenueDto) => {
+    handleSelectVenue(venue);
+    setActiveTab('catalog');
+  };
+
+  const handleRequestRecommendedVenueBooking = (
+    venue: VenueDto,
+    availability: CheckAvailabilityResponse,
+    attendance: number
+  ) => {
+    handleSelectVenue(venue);
+    setSetupMinutes(availability.setupMinutes);
+    setCleanupMinutes(availability.cleanupMinutes);
+    setAvailabilityResult(availability);
+    setExpectedAttendance(attendance);
+    setSubmitError(null);
+    setSubmitSuccess(null);
+    setRulesAcknowledged(false);
+    setShowRequestModal(true);
+    setActiveTab('catalog');
   };
 
   const handleOpenCreateVenueModal = () => {
@@ -806,6 +832,19 @@ export const VenuesScreen: React.FC = () => {
               }`}
             >
               Catalog & Availability
+            </button>
+            <button
+              type="button"
+              data-testid="tab-recommendations"
+              onClick={() => handleTabChange('recommendations')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1 ${
+                activeTab === 'recommendations'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Find Best Venue
             </button>
             {user && (
               <button
@@ -1315,6 +1354,18 @@ export const VenuesScreen: React.FC = () => {
             </div>
             );
           })()}
+
+          {/* =========================================================================
+              TAB 1B: EXPLAINABLE VENUE RECOMMENDATIONS (Phase 5)
+              ========================================================================= */}
+          {activeTab === 'recommendations' && (
+            <VenueRecommendationsPanel
+              buildings={buildings}
+              isEventCoordinator={isEventCoordinator}
+              onViewVenueInCatalog={handleSelectRecommendedVenueInCatalog}
+              onRequestVenueBooking={handleRequestRecommendedVenueBooking}
+            />
+          )}
 
           {/* =========================================================================
               MODAL: BOOKING REQUEST SUBMISSION
