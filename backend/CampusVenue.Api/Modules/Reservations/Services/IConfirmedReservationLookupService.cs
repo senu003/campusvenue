@@ -43,4 +43,10 @@ public interface IConfirmedReservationLookupService
     Task<IReadOnlyList<ConfirmedReservationDescriptor>> ListConfirmedAsync(
         Guid? requesterIdFilter,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Guid>> FindConfirmedReservationIdsAsync(
+        Guid? venueId,
+        Guid? buildingId,
+        string? venueSearchTerm,
+        CancellationToken cancellationToken = default);
 }

@@ -57,6 +57,42 @@ public sealed class ConfirmedReservationLookupService(CampusVenueDbContext dbCon
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Guid>> FindConfirmedReservationIdsAsync(
+        Guid? venueId,
+        Guid? buildingId,
+        string? venueSearchTerm,
+        CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.ConfirmedReservations
+            .AsNoTracking()
+            .Where(r => r.BookingRequest.Status == BookingRequestStatus.Confirmed);
+
+        if (venueId.HasValue)
+        {
+            query = query.Where(r => r.VenueId == venueId.Value);
+        }
+
+        if (buildingId.HasValue)
+        {
+            query = query.Where(r => r.Venue.BuildingId == buildingId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(venueSearchTerm))
+        {
+            var term = venueSearchTerm.Trim().ToLowerInvariant();
+            query = query.Where(r =>
+                r.Venue.Name.ToLower().Contains(term) ||
+                r.Venue.Code.ToLower().Contains(term) ||
+                (r.Venue.Building != null &&
+                 (r.Venue.Building.Name.ToLower().Contains(term) ||
+                  r.Venue.Building.Code.ToLower().Contains(term))));
+        }
+
+        return await query
+            .Select(r => r.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     private IQueryable<ConfirmedReservation> BaseQuery() =>
         dbContext.ConfirmedReservations
             .AsNoTracking()
