@@ -27,7 +27,7 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
 | **Phase 4** | **Coordinator Space Requests & Approvals** | **Delivered via Phase 1C.2 & 1C.3 (Live Push/SMTP in Phase 10)** | Booking request workflow, approval state machine, segregation of duties, transactional `BookingNotification` outbox (`DevMailboxService`), and GiST overlap prevention delivered & verified in Phase 1C.2 & 1C.3; SignalR & external SMTP remain planned for Phase 10 |
 | **Phase 5** | **Explainable Venue Recommendations** | **Completed & Verified** | Deterministic rule-based filtering & 100-point ranking engine (`POST /api/venues/recommendations`), reusing `AvailabilityService` and `FacilitiesAuthorizationService`, capacity/equipment/accessibility matching, explainable score breakdowns & rejection reasons, and React `VenueRecommendationsPanel` |
 | **Phase 6** | **Event Creation & Publication** | **Completed & Verified** | `Events` module (`Event`, `EventReservation`, `EventSession`), multi-session schedules bounded inside confirmed reservations (`ex_event_sessions_reservation_range`), coordinator ownership & MFA-admin governance, Draft/Published lifecycle, banner storage via `IMediaStorage`, public catalog/calendar API, and React `EventsScreen` |
-| **Phase 7** | Participant Registration & Admission Modes | *Planned* | Assigned seating vs General Admission vs No Registration, participant tickets, QR codes |
+| **Phase 7** | **Participant Registration & Admission Modes** | **Completed & Verified** | `Registrations` module, `GeneralAdmission` / `AssignedSeating` (`AwaitingSeatSelection`) / `Open` admission modes, PostgreSQL `FOR UPDATE` + atomic quota concurrency protection, Data Protection QR digital tickets, coordinator attendee management, and React registration/ticket UI |
 | **Phase 8** | Interactive 2D Hall Layout Editor | *Planned* | Canvas/SVG layout builder, seat tiers, sections, rows, layout versioning |
 | **Phase 9** | Concurrent-Safe Seat Reservation & Allocation | *Planned* | High-concurrency seat locking, 10-minute holds, ACID transactions, double-booking prevention |
 | **Phase 10** | Real-Time Updates & Reliable Notifications | *Planned* | SignalR hub for live seat status & approvals, background worker email delivery |
@@ -356,4 +356,23 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
 
 ---
 
-*(Phases 7 through 13 continue as defined in the master roadmap).*
+### Phase 7 — Participant Registration & Admission Modes (Completed & Verified)
+- **Business Objective**: Extend published multi-session campus events with server-enforced admission modes (`GeneralAdmission`, `AssignedSeating`, and `Open`), atomic PostgreSQL registration capacity protection under concurrent requests, authenticated participant registration/cancellation workflows, coordinator attendee visibility, and cryptographic Data Protection QR digital tickets without inventing fake seats or implementing future-phase features.
+- **Vertical Slice Scope**:
+  - **Backend**:
+    - Explicit inter-module boundaries: `IEventLookupService` (`Modules/Events/Services/`) and `IEventRegistrationQueryService` (`Modules/Registrations/Services/`) without direct cross-module table queries/writes.
+    - Extended `Events` module (`Event`, `EventAdmissionMode`, `EventValidationHelper.ValidateAdmissionConfiguration`, `EventManagementService`, `EventSessionService`, `PublicEventsService`) with configurable `AdmissionMode`, `RegistrationOpensAtUtc`, `RegistrationClosesAtUtc`, `MaxRegistrationCapacity`, remaining capacity projections, and active-registration safety guards (`409` on unsafe mode change or capacity reduction below active registrations).
+    - Dedicated `Registrations` module (`Modules/Registrations/`): `EventRegistrationQuota`, `EventRegistration`, `EventTicket`, `RegistrationStatus` (`Confirmed`, `AwaitingSeatSelection`, `Cancelled`), `TicketStatus` (`Valid`, `Revoked`), `RegistrationWindowStatus` (`NotApplicable`, `NotYetOpen`, `Open`, `Closed`), `RegistrationsAuthorizationService`, `TicketQrCodeService` (`QRCoder` SVG QR with ASP.NET Core Data Protection `CV1.` payload excluding PII/DB primary keys), `RegistrationAvailabilityService`/`Endpoints`, `RegisterForEventService`/`Endpoints`, `CancelRegistrationService`/`Endpoints`, `MyRegistrationsService`/`Endpoints`, `TicketService`/`Endpoints`, and `CoordinatorRegistrationsService`/`Endpoints`.
+    - PostgreSQL concurrency safety: pessimistic `FOR UPDATE` row lock on `events(id)`, atomic conditional quota update on `event_registration_quotas`, partial unique index `ux_event_registrations_event_participant_active`, check constraints, and `409 Conflict` conflict handling.
+    - Forward-only EF Core migration `20261212160735_AddRegistrationsAndAdmissionModes`.
+  - **Frontend**:
+    - Extended `frontend/src/features/events/` (`types.ts`, `api.ts`, `eventUtils.ts`, `PublicEventsCalendar.tsx`, `EventDetailModal.tsx`, `CreateEventModal.tsx`, `EventManagementPanel.tsx`, `EventsScreen.tsx`) and added `AdmissionConfigFields.tsx`, `TicketQrModal.tsx`, `MyRegistrationsPanel.tsx`, and `EventAttendeesPanel.tsx`.
+    - Added admission badges, remaining capacity / "No registration required" notices, `GeneralAdmission` ticket issuance + cancellation, `AssignedSeating` capacity reservation (`AwaitingSeatSelection`) with explicit Phase 8–9 pending notice, digital QR ticket modal, and coordinator attendee roster + summary cards.
+  - **Demo Seeder & Tests**:
+    - Extended `DemoDataSeeder`, `DemoDataCleaner`, and `DemoDataManifest` idempotently (`GeneralAdmission`, `AssignedSeating`, `Open` events plus seeded registrations/tickets).
+    - Added unit tests (`AdmissionValidationTests.cs`), real PostgreSQL integration & simultaneous last-place concurrency tests (`RegistrationIntegrationTests.cs`), and frontend Vitest UI tests (`EventsScreen.test.tsx`).
+    - *Deferred Scope*: Interactive 2D seating layout editor (Phase 8), seat holds & real seat allocation (Phase 9), SignalR/SMTP delivery (Phase 10), and QR attendance check-in/scanning (Phase 11).
+
+---
+
+*(Phases 8 through 13 continue as defined in the master roadmap).*

@@ -1,6 +1,7 @@
 using CampusVenue.Api.Modules.Events.Domain;
 using CampusVenue.Api.Modules.Facilities.Domain;
 using CampusVenue.Api.Modules.Identity.Domain;
+using CampusVenue.Api.Modules.Registrations.Domain;
 using CampusVenue.Api.Modules.Reservations.Domain;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -37,6 +38,9 @@ public class CampusVenueDbContext : IdentityDbContext<ApplicationUser, Applicati
     public DbSet<Event> Events => Set<Event>();
     public DbSet<EventReservation> EventReservations => Set<EventReservation>();
     public DbSet<EventSession> EventSessions => Set<EventSession>();
+    public DbSet<EventRegistrationQuota> EventRegistrationQuotas => Set<EventRegistrationQuota>();
+    public DbSet<EventRegistration> EventRegistrations => Set<EventRegistration>();
+    public DbSet<EventTicket> EventTickets => Set<EventTicket>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

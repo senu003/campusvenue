@@ -179,6 +179,14 @@ public sealed class EventSessionService(
                 return;
             }
 
+            var admissionSessionError = ValidateSessionAdmissionConstraints(eventEntity, descriptor, validated.StartUtc, excludeSessionId: null);
+            if (admissionSessionError != null)
+            {
+                outcome = admissionSessionError;
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
+
             var now = DateTime.UtcNow;
 
             if (!isAttached)
@@ -365,6 +373,14 @@ public sealed class EventSessionService(
                     isConflict ? EventOperationStatus.Conflict : EventOperationStatus.ValidationError,
                     ErrorTitle: isConflict ? "Session Overlap" : "Validation Error",
                     ErrorDetail: validationErr);
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            var admissionSessionError = ValidateSessionAdmissionConstraints(eventEntity, descriptor, validated.StartUtc, excludeSessionId: sessionId);
+            if (admissionSessionError != null)
+            {
+                outcome = admissionSessionError;
                 await transaction.RollbackAsync(cancellationToken);
                 return;
             }
@@ -582,5 +598,39 @@ public sealed class EventSessionService(
         });
 
         return outcome ?? new EventOperationResult(EventOperationStatus.ValidationError, ErrorTitle: "Error", ErrorDetail: "Unable to detach reservation.");
+    }
+
+    private static EventOperationResult? ValidateSessionAdmissionConstraints(
+        Event eventEntity,
+        ConfirmedReservationDescriptor descriptor,
+        DateTime candidateStartUtc,
+        Guid? excludeSessionId)
+    {
+        var effectiveFirstSessionStart = eventEntity.Sessions
+            .Where(s => !excludeSessionId.HasValue || s.Id != excludeSessionId.Value)
+            .Select(s => DateTime.SpecifyKind(s.StartUtc, DateTimeKind.Utc))
+            .Append(candidateStartUtc)
+            .Min();
+
+        if (eventEntity.RegistrationClosesAtUtc.HasValue &&
+            DateTime.SpecifyKind(eventEntity.RegistrationClosesAtUtc.Value, DateTimeKind.Utc) >= effectiveFirstSessionStart)
+        {
+            return new EventOperationResult(
+                EventOperationStatus.ValidationError,
+                ErrorTitle: "Session Conflicts With Registration Window",
+                ErrorDetail: $"Session start time ({candidateStartUtc:yyyy-MM-dd HH:mm} UTC) must be strictly after the event's registration closing time ({eventEntity.RegistrationClosesAtUtc.Value:yyyy-MM-dd HH:mm} UTC).");
+        }
+
+        if (eventEntity.MaxRegistrationCapacity.HasValue &&
+            descriptor.VenueCapacity > 0 &&
+            descriptor.VenueCapacity < eventEntity.MaxRegistrationCapacity.Value)
+        {
+            return new EventOperationResult(
+                EventOperationStatus.ValidationError,
+                ErrorTitle: "Venue Capacity Below Event Registration Cap",
+                ErrorDetail: $"Venue '{descriptor.VenueName}' capacity ({descriptor.VenueCapacity}) is less than the event's configured registration capacity ({eventEntity.MaxRegistrationCapacity.Value}).");
+        }
+
+        return null;
     }
 }

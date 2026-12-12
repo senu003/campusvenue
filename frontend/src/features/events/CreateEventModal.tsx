@@ -1,15 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Calendar, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { createEvent } from './api';
+import { AdmissionConfigFields } from './AdmissionConfigFields';
 import type {
   CreateEventSessionInput,
   EligibleReservationDto,
+  EventAdmissionMode,
   EventCategory,
   ManagedEventDto,
 } from './types';
 import {
   CATEGORY_LABELS,
   EVENT_CATEGORIES,
+  computeDefaultAdmissionWindow,
   formatUtcRange,
   isoToUtcDateTimeLocalInput,
   utcDateTimeLocalInputToIso,
@@ -59,6 +62,22 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
   const [organizingUnit, setOrganizingUnit] = useState<string>('');
   const [scheduleMode, setScheduleMode] = useState<'single' | 'multi'>('single');
 
+  const initialWindow = useMemo(
+    () => computeDefaultAdmissionWindow(defaultReservation?.eventStartUtc),
+    [defaultReservation?.eventStartUtc]
+  );
+  const [admissionMode, setAdmissionMode] = useState<EventAdmissionMode>('GeneralAdmission');
+  const [regOpensLocal, setRegOpensLocal] = useState<string>(initialWindow.opensLocal);
+  const [regClosesLocal, setRegClosesLocal] = useState<string>(initialWindow.closesLocal);
+  const [maxCapacityInput, setMaxCapacityInput] = useState<string>(() => {
+    if (!defaultReservation) return '50';
+    const initialCap = Math.min(
+      Math.max(1, defaultReservation.expectedAttendance || 1),
+      Math.max(1, defaultReservation.venueCapacity || 1)
+    );
+    return String(initialCap);
+  });
+
   const [sessionRows, setSessionRows] = useState<DraftSessionRow[]>(() => {
     if (!defaultReservation) return [];
     return [
@@ -82,6 +101,14 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
       if (!title.trim() || title === activeReservation?.suggestedEventTitle) {
         setTitle(nextRes.suggestedEventTitle);
       }
+      const nextWindow = computeDefaultAdmissionWindow(nextRes.eventStartUtc);
+      setRegOpensLocal(nextWindow.opensLocal);
+      setRegClosesLocal(nextWindow.closesLocal);
+      const nextCap = Math.min(
+        Math.max(1, nextRes.expectedAttendance || 1),
+        Math.max(1, nextRes.venueCapacity || 1)
+      );
+      setMaxCapacityInput(String(nextCap));
       setSessionRows([
         {
           localId: `sess-${Date.now()}`,
@@ -156,6 +183,33 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
       sessionsPayload = converted;
     }
 
+    let opensUtcIso: string | null = null;
+    let closesUtcIso: string | null = null;
+    let parsedMaxCapacity: number | null = null;
+
+    if (admissionMode !== 'Open') {
+      opensUtcIso = utcDateTimeLocalInputToIso(regOpensLocal);
+      closesUtcIso = utcDateTimeLocalInputToIso(regClosesLocal);
+      if (!opensUtcIso || !closesUtcIso) {
+        setError('Provide valid UTC registration opening and closing timestamps.');
+        return;
+      }
+      if (new Date(closesUtcIso) <= new Date(opensUtcIso)) {
+        setError('Registration closing time must be strictly after opening time.');
+        return;
+      }
+      const parsedCap = Number.parseInt(maxCapacityInput, 10);
+      if (!Number.isFinite(parsedCap) || parsedCap <= 0) {
+        setError('Maximum registration capacity must be a positive integer.');
+        return;
+      }
+      if (activeReservation && activeReservation.venueCapacity > 0 && parsedCap > activeReservation.venueCapacity) {
+        setError(`Maximum registration capacity (${parsedCap}) cannot exceed venue capacity (${activeReservation.venueCapacity}).`);
+        return;
+      }
+      parsedMaxCapacity = parsedCap;
+    }
+
     setSubmitting(true);
     try {
       const created = await createEvent({
@@ -165,6 +219,10 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
         category,
         organizingUnit: organizingUnit.trim() || null,
         sessions: sessionsPayload,
+        admissionMode,
+        registrationOpensAtUtc: opensUtcIso,
+        registrationClosesAtUtc: closesUtcIso,
+        maxRegistrationCapacity: parsedMaxCapacity,
       });
       await onCreated(created);
       onClose();
@@ -310,6 +368,24 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
             />
           </div>
+
+          <AdmissionConfigFields
+            testIdPrefix="create-event"
+            admissionMode={admissionMode}
+            onAdmissionModeChange={setAdmissionMode}
+            opensLocal={regOpensLocal}
+            onOpensLocalChange={setRegOpensLocal}
+            closesLocal={regClosesLocal}
+            onClosesLocalChange={setRegClosesLocal}
+            maxCapacity={maxCapacityInput}
+            onMaxCapacityChange={setMaxCapacityInput}
+            availableVenueCapacity={activeReservation?.venueCapacity ?? 0}
+            firstSessionStartUtc={
+              scheduleMode === 'multi' && sessionRows.length > 0
+                ? utcDateTimeLocalInputToIso(sessionRows[0].startLocal)
+                : activeReservation?.eventStartUtc ?? null
+            }
+          />
 
           <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

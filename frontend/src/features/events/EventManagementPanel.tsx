@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   addEventSession,
@@ -25,18 +26,24 @@ import {
   updateEvent,
   updateEventSession,
 } from './api';
+import { AdmissionConfigFields } from './AdmissionConfigFields';
 import { CreateEventModal } from './CreateEventModal';
+import { EventAttendeesPanel } from './EventAttendeesPanel';
 import { EventBannerManager } from './EventBannerManager';
 import type {
   EligibleReservationDto,
+  EventAdmissionMode,
   EventCategory,
   EventSessionDto,
   ManagedEventDto,
 } from './types';
 import {
+  ADMISSION_MODE_BADGE_STYLES,
+  ADMISSION_MODE_LABELS,
   CATEGORY_BADGE_STYLES,
   CATEGORY_LABELS,
   EVENT_CATEGORIES,
+  computeDefaultAdmissionWindow,
   formatUtcRange,
   isoToUtcDateTimeLocalInput,
   utcDateTimeLocalInputToIso,
@@ -73,13 +80,17 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
 
   // Expanded sub-panels per event
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
-  const [expandedSubView, setExpandedSubView] = useState<'sessions' | 'banner' | 'edit'>('sessions');
+  const [expandedSubView, setExpandedSubView] = useState<'sessions' | 'banner' | 'edit' | 'attendees'>('sessions');
 
-  // Edit event metadata state
+  // Edit event metadata & admission configuration state
   const [editTitle, setEditTitle] = useState<string>('');
   const [editDescription, setEditDescription] = useState<string>('');
   const [editCategory, setEditCategory] = useState<EventCategory>('General');
   const [editOrganizingUnit, setEditOrganizingUnit] = useState<string>('');
+  const [editAdmissionMode, setEditAdmissionMode] = useState<EventAdmissionMode>('Open');
+  const [editRegOpensLocal, setEditRegOpensLocal] = useState<string>('');
+  const [editRegClosesLocal, setEditRegClosesLocal] = useState<string>('');
+  const [editMaxCapacity, setEditMaxCapacity] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
 
   // Add/Edit session form state
@@ -173,7 +184,7 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
     return map;
   }, [reservations]);
 
-  const openPanelForEvent = (ev: ManagedEventDto, view: 'sessions' | 'banner' | 'edit') => {
+  const openPanelForEvent = (ev: ManagedEventDto, view: 'sessions' | 'banner' | 'edit' | 'attendees') => {
     setActionError(null);
     if (expandedEventId === ev.id && expandedSubView === view) {
       setExpandedEventId(null);
@@ -188,6 +199,19 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
       setEditDescription(ev.description ?? '');
       setEditCategory(ev.category);
       setEditOrganizingUnit(ev.organizingUnit ?? '');
+      setEditAdmissionMode(ev.admissionMode);
+      const defaults = computeDefaultAdmissionWindow(ev.firstSessionStartUtc);
+      setEditRegOpensLocal(
+        ev.registrationOpensAtUtc ? isoToUtcDateTimeLocalInput(ev.registrationOpensAtUtc) : defaults.opensLocal
+      );
+      setEditRegClosesLocal(
+        ev.registrationClosesAtUtc ? isoToUtcDateTimeLocalInput(ev.registrationClosesAtUtc) : defaults.closesLocal
+      );
+      setEditMaxCapacity(
+        ev.maxRegistrationCapacity !== null
+          ? String(ev.maxRegistrationCapacity)
+          : String(Math.max(1, ev.availableVenueCapacity || 50))
+      );
     } else if (view === 'sessions') {
       setEditingSessionId(null);
       const defaultRes = ev.linkedReservations[0];
@@ -295,6 +319,26 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
     e.preventDefault();
     setActionError(null);
     setActionSuccess(null);
+
+    let opensUtcIso: string | null = null;
+    let closesUtcIso: string | null = null;
+    let parsedMaxCap: number | null = null;
+
+    if (editAdmissionMode !== 'Open') {
+      opensUtcIso = utcDateTimeLocalInputToIso(editRegOpensLocal);
+      closesUtcIso = utcDateTimeLocalInputToIso(editRegClosesLocal);
+      if (!opensUtcIso || !closesUtcIso) {
+        setActionError('Provide valid UTC registration opening and closing timestamps.');
+        return;
+      }
+      const cap = Number.parseInt(editMaxCapacity, 10);
+      if (!Number.isFinite(cap) || cap <= 0) {
+        setActionError('Maximum registration capacity must be a positive integer.');
+        return;
+      }
+      parsedMaxCap = cap;
+    }
+
     setSavingEdit(true);
     try {
       await updateEvent(eventId, {
@@ -302,8 +346,12 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
         description: editDescription.trim() || null,
         category: editCategory,
         organizingUnit: editOrganizingUnit.trim() || null,
+        admissionMode: editAdmissionMode,
+        registrationOpensAtUtc: opensUtcIso,
+        registrationClosesAtUtc: closesUtcIso,
+        maxRegistrationCapacity: parsedMaxCap,
       });
-      setActionSuccess('Event details updated.');
+      setActionSuccess('Event details and admission configuration updated.');
       await loadWorkspace();
       onEventsChanged?.();
     } catch (err: unknown) {
@@ -605,12 +653,25 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
                         >
                           {CATEGORY_LABELS[ev.category]}
                         </span>
+                        <span
+                          data-testid={`managed-admission-badge-${ev.id}`}
+                          className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border ${
+                            ADMISSION_MODE_BADGE_STYLES[ev.admissionMode]
+                          }`}
+                        >
+                          {ADMISSION_MODE_LABELS[ev.admissionMode]}
+                        </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                         {ev.organizingUnit && <span>Organizer: <strong>{ev.organizingUnit}</strong></span>}
                         <span>Coordinator: {ev.coordinatorEmail}</span>
                         <span>{ev.sessions.length} {ev.sessions.length === 1 ? 'session' : 'sessions'}</span>
+                        <span>
+                          {ev.admissionMode === 'Open'
+                            ? 'Open admission (no registration cap)'
+                            : `Registrations: ${ev.activeRegistrationCount}/${ev.maxRegistrationCapacity ?? 0} (${ev.remainingCapacity ?? 0} left)`}
+                        </span>
                         <span>
                           Reservations:{' '}
                           {ev.linkedReservations.map((r) => r.reservationReference).join(', ')}
@@ -640,6 +701,16 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
                           <span>Unpublish to Draft</span>
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        data-testid={`manage-attendees-btn-${ev.id}`}
+                        onClick={() => openPanelForEvent(ev, 'attendees')}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Users className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Attendees ({ev.activeRegistrationCount})</span>
+                      </button>
 
                       <button
                         type="button"
@@ -760,6 +831,30 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
                           />
                         </div>
                       </div>
+
+                      <AdmissionConfigFields
+                        testIdPrefix={`edit-event-${ev.id}`}
+                        admissionMode={editAdmissionMode}
+                        onAdmissionModeChange={(nextMode) => {
+                          setEditAdmissionMode(nextMode);
+                          if (nextMode !== 'Open' && !editRegOpensLocal) {
+                            const defs = computeDefaultAdmissionWindow(ev.firstSessionStartUtc);
+                            setEditRegOpensLocal(defs.opensLocal);
+                            setEditRegClosesLocal(defs.closesLocal);
+                            setEditMaxCapacity(String(Math.max(1, ev.availableVenueCapacity || 50)));
+                          }
+                        }}
+                        opensLocal={editRegOpensLocal}
+                        onOpensLocalChange={setEditRegOpensLocal}
+                        closesLocal={editRegClosesLocal}
+                        onClosesLocalChange={setEditRegClosesLocal}
+                        maxCapacity={editMaxCapacity}
+                        onMaxCapacityChange={setEditMaxCapacity}
+                        availableVenueCapacity={ev.availableVenueCapacity}
+                        firstSessionStartUtc={ev.firstSessionStartUtc}
+                        activeRegistrationCount={ev.activeRegistrationCount}
+                      />
+
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
@@ -777,6 +872,10 @@ export const EventManagementPanel: React.FC<EventManagementPanelProps> = ({
                         </button>
                       </div>
                     </form>
+                  )}
+
+                  {isExpanded && expandedSubView === 'attendees' && (
+                    <EventAttendeesPanel eventId={ev.id} />
                   )}
 
                   {isExpanded && expandedSubView === 'banner' && (

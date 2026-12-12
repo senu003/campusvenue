@@ -10,14 +10,14 @@ In accordance with Phase 0 directives, no empty dummy classes or superficial pla
 
 | Module Name | Domain Scope | Scheduled Phase | Key Invariants & Responsibilities |
 | ----------- | ------------ | :-------------: | --------------------------------- |
-| `Identity` | Authentication, tokens, password hashing, role permissions | Phase 1 | Verifies user authenticity, issues secure cookies/JWTs, manages RBAC claims. |
-| `Organizations` | University hierarchy, departments, student societies | Phase 1 | Enforces organizational tenancy and coordinator assignment scopes. |
-| `Facilities` | Physical assets: buildings, floors, rooms, equipment, space types | Phase 2 | Maintains authoritative space catalog, capacities, audio-visual tags, and accessibility flags. |
-| `Reservations` | Timetable constraints, reservation requests, approvals | Phases 3 & 4 | Prevents schedule overlap (including setup/cleanup buffers), state machine transitions. |
-| `Events` | Event records, multi-session schedules, public publishing | Phase 6 | Coordinates sessions against approved reservations, controls event lifecycle. |
-| `Registrations` | Participant admissions, tickets, QR codes, capacity counts | Phase 7 | Enforces admission rules (Assigned Seating, General Admission, Open). |
-| `Seating` | 2D vector layouts, versioning, high-concurrency seat holds | Phases 8 & 9 | Manages 10-minute seat holds using serializable/row-level locks to guarantee zero double-bookings. |
-| `Notifications` | Asynchronous email alerts, SignalR real-time broadcasts | Phase 10 | Dispatches out-of-band emails and broadcasts WebSocket state updates. |
+| `Identity` | Authentication, tokens, password hashing, role permissions | Phase 1 *(Implemented)* | Verifies user authenticity, issues secure cookies/JWTs, manages RBAC claims. |
+| `Organizations` | University hierarchy, departments, student societies | Phase 1 *(Core roles in Identity)* | Enforces organizational tenancy and coordinator assignment scopes. |
+| `Facilities` | Physical assets: buildings, floors, rooms, equipment, space types | Phases 1C, 2 & 5 *(Implemented)* | Maintains authoritative space catalog, capacities, audio-visual tags, availability, and venue recommendations. |
+| `Reservations` | Timetable constraints, reservation requests, approvals | Phases 1C.2–1C.3 *(Implemented)* | Prevents schedule overlap (including setup/cleanup buffers), state machine transitions, and GiST exclusion constraints. |
+| `Events` | Event records, multi-session schedules, admission config, public publishing | Phases 6 & 7 *(Implemented)* | Coordinates sessions against approved reservations, controls event lifecycle and admission window/capacity policies. |
+| `Registrations` | Participant admissions, quotas, digital tickets, QR codes | Phase 7 *(Implemented)* | Enforces `GeneralAdmission` / `AssignedSeating` (`AwaitingSeatSelection`) / `Open` admission modes, PostgreSQL row-locked quota concurrency, digital QR ticket issuance/revocation, and coordinator attendee rosters. |
+| `Seating` | 2D vector layouts, versioning, high-concurrency seat holds | Phases 8 & 9 *(Planned)* | Manages 10-minute seat holds using serializable/row-level locks to guarantee zero double-bookings. |
+| `Notifications` | Asynchronous email alerts, SignalR real-time broadcasts | Phase 10 *(Planned)* | Dispatches out-of-band emails and broadcasts WebSocket state updates. |
 
 ---
 
@@ -43,6 +43,22 @@ Modules/<ModuleName>/
 
 ## 3. Inter-Module Interaction Rules
 
-1. **No Cross-Module Database Table Access**: A slice in `Reservations` must not directly write to or update tables owned by `Identity` or `Facilities`.
-2. **Explicit Contracts**: Inter-module communication must proceed through defined in-memory interfaces or published domain events.
-3. **Database Transactions**: Cross-slice operations requiring atomic guarantees must be coordinated within explicit unit-of-work transactions in `CampusVenueDbContext`.
+1. **No Cross-Module Database Table Access**: A slice in `Reservations`, `Events`, or `Registrations` must not directly query or mutate tables owned by another module outside explicit module boundaries.
+2. **Explicit Contracts**: Inter-module communication proceeds through defined internal service interfaces:
+   - `IConfirmedReservationLookupService` (`Modules/Reservations/Services/`): exposes read-only confirmed reservation metadata to `Events`.
+   - `IEventLookupService` (`Modules/Events/Services/`): exposes event admission/session read projections and `LockAndGetForRegistrationAsync` (`SELECT id FROM events ... FOR UPDATE`) to `Registrations`.
+   - `IEventRegistrationQueryService` (`Modules/Registrations/Services/`): exposes active/confirmed/awaiting-seat/cancelled counts and `SyncQuotaInCurrentTransactionAsync` to `Events` without coupling `Events` directly to `event_registrations` / `event_registration_quotas`.
+3. **Database Transactions**: Cross-slice operations requiring atomic guarantees (e.g., locking `events(id)` alongside updating `event_registration_quotas`, creating `event_registrations` + `event_tickets`, or synchronizing `Events` admission capacity/mode updates) coordinate within explicit `CampusVenueDbContext` execution-strategy transactions.
+
+---
+
+## 4. Phase 7 Vertical Slice Layout (`Registrations` & `Events`)
+
+- **`Modules/Registrations/`**:
+  - `Domain/`: `EventRegistrationQuota`, `EventRegistration`, `EventTicket`, `RegistrationStatus`, `TicketStatus`, `RegistrationWindowStatus`
+  - `Configurations/`: EF Core snake_case mappings, FKs, check constraints, and partial unique index (`ux_event_registrations_event_participant_active`)
+  - `Services/`: `IEventRegistrationQueryService`, `EventRegistrationQueryService`, `RegistrationsAuthorizationService`, `TicketQrCodeService`, `RegistrationMappingHelpers`
+  - `Features/`: `Availability/`, `Register/`, `Cancel/`, `MyRegistrations/`, `Tickets/`, `CoordinatorManagement/`
+- **`Modules/Events/` Extensions**:
+  - `Services/`: `IEventLookupService`, `EventLookupService`, `EventValidationHelper.ValidateAdmissionConfiguration`
+  - `Features/Management/`, `Features/Sessions/`, `Features/PublicCatalog/`: admission mode configuration, safety guards against active registrations, and public remaining capacity projections.

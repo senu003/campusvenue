@@ -3,6 +3,7 @@ using CampusVenue.Api.Infrastructure.Data;
 using CampusVenue.Api.Infrastructure.Storage;
 using CampusVenue.Api.Modules.Events.Domain;
 using CampusVenue.Api.Modules.Events.Services;
+using CampusVenue.Api.Modules.Registrations.Services;
 using CampusVenue.Api.Modules.Reservations.Domain;
 using CampusVenue.Api.Modules.Reservations.Services;
 using Microsoft.EntityFrameworkCore;
@@ -34,7 +35,8 @@ public sealed class EventManagementService(
     CampusVenueDbContext dbContext,
     IConfirmedReservationLookupService reservationLookup,
     EventsAuthorizationService eventsAuth,
-    IMediaDeletionService mediaDeletionService)
+    IMediaDeletionService mediaDeletionService,
+    IEventRegistrationQueryService registrationQueryService)
 {
     public async Task<IReadOnlyList<EligibleReservationDto>> ListEligibleReservationsAsync(
         ClaimsPrincipal user,
@@ -136,7 +138,12 @@ public sealed class EventManagementService(
             .ToList();
 
         var lookup = await reservationLookup.GetByIdsAsync(allReservationIds, cancellationToken);
-        return events.Select(e => EventMappingHelpers.MapToManagedDto(e, lookup)).ToList();
+        var countsLookup = await registrationQueryService.GetCountsForEventsAsync(events.Select(e => e.Id), cancellationToken);
+        return events.Select(e =>
+        {
+            countsLookup.TryGetValue(e.Id, out var counts);
+            return EventMappingHelpers.MapToManagedDto(e, lookup, counts);
+        }).ToList();
     }
 
     public async Task<EventOperationResult> GetManagedEventAsync(
@@ -316,6 +323,23 @@ public sealed class EventManagementService(
             validatedSessions.Add((resId, validated));
         }
 
+        var firstSessionStartUtc = validatedSessions.Min(x => x.Fields.StartUtc);
+        var availableVenueCapacity = validatedSessions.Select(x => reservations[x.ConfirmedReservationId].VenueCapacity).Min();
+
+        var (admissionConfig, admissionError) = EventValidationHelper.ValidateAdmissionConfiguration(
+            request.AdmissionMode,
+            request.RegistrationOpensAtUtc,
+            request.RegistrationClosesAtUtc,
+            request.MaxRegistrationCapacity,
+            firstSessionStartUtc,
+            availableVenueCapacity,
+            defaultNullModeToOpen: true);
+
+        if (admissionConfig == null)
+        {
+            return new EventOperationResult(EventOperationStatus.ValidationError, ErrorTitle: "Validation Error", ErrorDetail: admissionError);
+        }
+
         var now = DateTime.UtcNow;
         var eventEntity = new Event
         {
@@ -327,6 +351,10 @@ public sealed class EventManagementService(
             Category = fields.Category,
             OrganizingUnit = fields.OrganizingUnit,
             Status = EventStatus.Draft,
+            AdmissionMode = admissionConfig.AdmissionMode,
+            RegistrationOpensAtUtc = admissionConfig.RegistrationOpensAtUtc,
+            RegistrationClosesAtUtc = admissionConfig.RegistrationClosesAtUtc,
+            MaxRegistrationCapacity = admissionConfig.MaxRegistrationCapacity,
             PublishedAtUtc = null,
             CreatedAtUtc = now,
             UpdatedAtUtc = now
@@ -361,6 +389,12 @@ public sealed class EventManagementService(
             }
 
             dbContext.Events.Add(eventEntity);
+
+            await registrationQueryService.SyncQuotaInCurrentTransactionAsync(
+                eventEntity.Id,
+                admissionConfig.AdmissionMode,
+                admissionConfig.MaxRegistrationCapacity,
+                cancellationToken);
 
             foreach (var resId in requestedReservationIds)
             {
@@ -417,7 +451,9 @@ public sealed class EventManagementService(
             .AsNoTracking()
             .FirstAsync(e => e.Id == eventEntity.Id, cancellationToken);
 
-        return new EventOperationResult(EventOperationStatus.Success, EventMappingHelpers.MapToManagedDto(loaded, reservations));
+        return new EventOperationResult(
+            EventOperationStatus.Success,
+            EventMappingHelpers.MapToManagedDto(loaded, reservations, EventRegistrationCounts.Empty));
     }
 
     public async Task<EventOperationResult> UpdateEventAsync(
@@ -426,16 +462,16 @@ public sealed class EventManagementService(
         ClaimsPrincipal user,
         CancellationToken cancellationToken = default)
     {
-        var eventEntity = await dbContext.Events
-            .IncludeManagementDetails()
+        var initialEvent = await dbContext.Events
+            .AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == eventId, cancellationToken);
 
-        if (eventEntity == null)
+        if (initialEvent == null)
         {
             return new EventOperationResult(EventOperationStatus.NotFound, ErrorTitle: "Event Not Found", ErrorDetail: $"Event with ID '{eventId}' was not found.");
         }
 
-        if (!await eventsAuth.CanManageEventAsync(user, eventEntity.CoordinatorId))
+        if (!await eventsAuth.CanManageEventAsync(user, initialEvent.CoordinatorId))
         {
             return new EventOperationResult(EventOperationStatus.Forbidden, ErrorTitle: "Forbidden", ErrorDetail: "You are not authorized to update this event.");
         }
@@ -451,16 +487,123 @@ public sealed class EventManagementService(
             return new EventOperationResult(EventOperationStatus.ValidationError, ErrorTitle: "Validation Error", ErrorDetail: fieldError);
         }
 
-        eventEntity.Title = fields.Title;
-        eventEntity.Description = fields.Description;
-        eventEntity.Category = fields.Category;
-        eventEntity.OrganizingUnit = fields.OrganizingUnit;
-        eventEntity.UpdatedAtUtc = DateTime.UtcNow;
+        var wantsAdmissionUpdate =
+            !string.IsNullOrWhiteSpace(request.AdmissionMode) ||
+            request.RegistrationOpensAtUtc.HasValue ||
+            request.RegistrationClosesAtUtc.HasValue ||
+            request.MaxRegistrationCapacity.HasValue;
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        EventOperationResult? outcome = null;
 
-        var dto = await MapSingleAsync(eventEntity, cancellationToken);
-        return new EventOperationResult(EventOperationStatus.Success, dto);
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            outcome = null;
+            dbContext.ChangeTracker.Clear();
+
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT id FROM events WHERE id = {eventId} FOR UPDATE",
+                cancellationToken);
+
+            var eventEntity = await dbContext.Events
+                .Include(e => e.Coordinator)
+                .Include(e => e.Reservations)
+                .Include(e => e.Sessions)
+                .FirstOrDefaultAsync(e => e.Id == eventId, cancellationToken);
+
+            if (eventEntity == null)
+            {
+                outcome = new EventOperationResult(EventOperationStatus.NotFound, ErrorTitle: "Event Not Found", ErrorDetail: $"Event with ID '{eventId}' was not found.");
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            if (!await eventsAuth.CanManageEventAsync(user, eventEntity.CoordinatorId))
+            {
+                outcome = new EventOperationResult(EventOperationStatus.Forbidden, ErrorTitle: "Forbidden", ErrorDetail: "You are not authorized to update this event.");
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            if (wantsAdmissionUpdate)
+            {
+                var reservationIds = eventEntity.Sessions.Count > 0
+                    ? eventEntity.Sessions.Select(s => s.ConfirmedReservationId).Distinct().ToList()
+                    : eventEntity.Reservations.Select(r => r.ConfirmedReservationId).Distinct().ToList();
+                var lookup = await reservationLookup.GetByIdsAsync(reservationIds, cancellationToken);
+                var capacities = lookup.Values.Where(v => v.VenueCapacity > 0).Select(v => v.VenueCapacity).ToList();
+                var availableVenueCapacity = capacities.Count > 0 ? capacities.Min() : 0;
+                DateTime? firstSessionStartUtc = eventEntity.Sessions.Count > 0
+                    ? eventEntity.Sessions.Min(s => s.StartUtc)
+                    : null;
+
+                var (admissionConfig, admissionError) = EventValidationHelper.ValidateAdmissionConfiguration(
+                    request.AdmissionMode,
+                    request.RegistrationOpensAtUtc,
+                    request.RegistrationClosesAtUtc,
+                    request.MaxRegistrationCapacity,
+                    firstSessionStartUtc,
+                    availableVenueCapacity,
+                    defaultNullModeToOpen: false);
+
+                if (admissionConfig == null)
+                {
+                    outcome = new EventOperationResult(EventOperationStatus.ValidationError, ErrorTitle: "Validation Error", ErrorDetail: admissionError);
+                    await transaction.RollbackAsync(cancellationToken);
+                    return;
+                }
+
+                var counts = await registrationQueryService.GetCountsForEventAsync(eventId, cancellationToken);
+                if (!string.Equals(admissionConfig.AdmissionMode, eventEntity.AdmissionMode, StringComparison.Ordinal) &&
+                    counts.ActiveCount > 0)
+                {
+                    outcome = new EventOperationResult(
+                        EventOperationStatus.Conflict,
+                        ErrorTitle: "Admission Mode Locked",
+                        ErrorDetail: $"Cannot change admission mode from '{eventEntity.AdmissionMode}' to '{admissionConfig.AdmissionMode}' while {counts.ActiveCount} active registration(s) exist.");
+                    await transaction.RollbackAsync(cancellationToken);
+                    return;
+                }
+
+                if (admissionConfig.MaxRegistrationCapacity.HasValue &&
+                    admissionConfig.MaxRegistrationCapacity.Value < counts.ActiveCount)
+                {
+                    outcome = new EventOperationResult(
+                        EventOperationStatus.Conflict,
+                        ErrorTitle: "Capacity Below Active Registrations",
+                        ErrorDetail: $"Cannot reduce maximum registration capacity to {admissionConfig.MaxRegistrationCapacity.Value} because {counts.ActiveCount} active registration(s) already exist.");
+                    await transaction.RollbackAsync(cancellationToken);
+                    return;
+                }
+
+                eventEntity.AdmissionMode = admissionConfig.AdmissionMode;
+                eventEntity.RegistrationOpensAtUtc = admissionConfig.RegistrationOpensAtUtc;
+                eventEntity.RegistrationClosesAtUtc = admissionConfig.RegistrationClosesAtUtc;
+                eventEntity.MaxRegistrationCapacity = admissionConfig.MaxRegistrationCapacity;
+
+                await registrationQueryService.SyncQuotaInCurrentTransactionAsync(
+                    eventEntity.Id,
+                    admissionConfig.AdmissionMode,
+                    admissionConfig.MaxRegistrationCapacity,
+                    cancellationToken);
+            }
+
+            eventEntity.Title = fields.Title;
+            eventEntity.Description = fields.Description;
+            eventEntity.Category = fields.Category;
+            eventEntity.OrganizingUnit = fields.OrganizingUnit;
+            eventEntity.UpdatedAtUtc = DateTime.UtcNow;
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            var dto = await MapSingleAsync(eventEntity, cancellationToken);
+            outcome = new EventOperationResult(EventOperationStatus.Success, dto);
+        });
+
+        return outcome ?? new EventOperationResult(EventOperationStatus.ValidationError, ErrorTitle: "Error", ErrorDetail: "Unable to update event.");
     }
 
     public async Task<EventOperationResult> PublishEventAsync(
@@ -468,63 +611,134 @@ public sealed class EventManagementService(
         ClaimsPrincipal user,
         CancellationToken cancellationToken = default)
     {
-        var eventEntity = await dbContext.Events
-            .IncludeManagementDetails()
+        var initialEvent = await dbContext.Events
+            .AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == eventId, cancellationToken);
 
-        if (eventEntity == null)
+        if (initialEvent == null)
         {
             return new EventOperationResult(EventOperationStatus.NotFound, ErrorTitle: "Event Not Found", ErrorDetail: $"Event with ID '{eventId}' was not found.");
         }
 
-        if (!await eventsAuth.CanManageEventAsync(user, eventEntity.CoordinatorId))
+        if (!await eventsAuth.CanManageEventAsync(user, initialEvent.CoordinatorId))
         {
             return new EventOperationResult(EventOperationStatus.Forbidden, ErrorTitle: "Forbidden", ErrorDetail: "You are not authorized to publish this event.");
         }
 
-        if (eventEntity.Sessions.Count == 0)
-        {
-            return new EventOperationResult(
-                EventOperationStatus.ValidationError,
-                ErrorTitle: "Cannot Publish Event",
-                ErrorDetail: "An event must have at least one scheduled session before it can be published.");
-        }
+        EventOperationResult? outcome = null;
 
-        var reservationIds = eventEntity.Reservations.Select(r => r.ConfirmedReservationId)
-            .Concat(eventEntity.Sessions.Select(s => s.ConfirmedReservationId))
-            .Distinct()
-            .ToList();
-
-        var lookup = await reservationLookup.GetByIdsAsync(reservationIds, cancellationToken);
-        foreach (var session in eventEntity.Sessions)
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            if (!lookup.TryGetValue(session.ConfirmedReservationId, out var res))
+            outcome = null;
+            dbContext.ChangeTracker.Clear();
+
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT id FROM events WHERE id = {eventId} FOR UPDATE",
+                cancellationToken);
+
+            var eventEntity = await dbContext.Events
+                .Include(e => e.Coordinator)
+                .Include(e => e.Reservations)
+                .Include(e => e.Sessions)
+                .FirstOrDefaultAsync(e => e.Id == eventId, cancellationToken);
+
+            if (eventEntity == null)
             {
-                return new EventOperationResult(
-                    EventOperationStatus.Conflict,
-                    ErrorTitle: "Missing Reservation",
-                    ErrorDetail: "A confirmed reservation backing one of this event's sessions could not be found.");
+                outcome = new EventOperationResult(EventOperationStatus.NotFound, ErrorTitle: "Event Not Found", ErrorDetail: $"Event with ID '{eventId}' was not found.");
+                await transaction.RollbackAsync(cancellationToken);
+                return;
             }
 
-            if (!string.Equals(res.BookingStatus, BookingRequestStatus.Confirmed, StringComparison.Ordinal) || !res.VenueIsActive)
+            if (eventEntity.Sessions.Count == 0)
             {
-                return new EventOperationResult(
-                    EventOperationStatus.Conflict,
-                    ErrorTitle: "Venue or Reservation Unavailable",
-                    ErrorDetail: $"Venue '{res.VenueName}' ({res.VenueCode}) or reservation '{res.ReservationReference}' is no longer active/confirmed.");
+                outcome = new EventOperationResult(
+                    EventOperationStatus.ValidationError,
+                    ErrorTitle: "Cannot Publish Event",
+                    ErrorDetail: "An event must have at least one scheduled session before it can be published.");
+                await transaction.RollbackAsync(cancellationToken);
+                return;
             }
-        }
 
-        if (!string.Equals(eventEntity.Status, EventStatus.Published, StringComparison.Ordinal))
-        {
-            var now = DateTime.UtcNow;
-            eventEntity.Status = EventStatus.Published;
-            eventEntity.PublishedAtUtc = now;
-            eventEntity.UpdatedAtUtc = now;
+            var reservationIds = eventEntity.Reservations.Select(r => r.ConfirmedReservationId)
+                .Concat(eventEntity.Sessions.Select(s => s.ConfirmedReservationId))
+                .Distinct()
+                .ToList();
+
+            var lookup = await reservationLookup.GetByIdsAsync(reservationIds, cancellationToken);
+            foreach (var session in eventEntity.Sessions)
+            {
+                if (!lookup.TryGetValue(session.ConfirmedReservationId, out var res))
+                {
+                    outcome = new EventOperationResult(
+                        EventOperationStatus.Conflict,
+                        ErrorTitle: "Missing Reservation",
+                        ErrorDetail: "A confirmed reservation backing one of this event's sessions could not be found.");
+                    await transaction.RollbackAsync(cancellationToken);
+                    return;
+                }
+
+                if (!string.Equals(res.BookingStatus, BookingRequestStatus.Confirmed, StringComparison.Ordinal) || !res.VenueIsActive)
+                {
+                    outcome = new EventOperationResult(
+                        EventOperationStatus.Conflict,
+                        ErrorTitle: "Venue or Reservation Unavailable",
+                        ErrorDetail: $"Venue '{res.VenueName}' ({res.VenueCode}) or reservation '{res.ReservationReference}' is no longer active/confirmed.");
+                    await transaction.RollbackAsync(cancellationToken);
+                    return;
+                }
+            }
+
+            var sessionCapacities = eventEntity.Sessions
+                .Select(s => lookup.TryGetValue(s.ConfirmedReservationId, out var r) ? r.VenueCapacity : 0)
+                .Where(c => c > 0)
+                .ToList();
+            var availableVenueCapacity = sessionCapacities.Count > 0 ? sessionCapacities.Min() : 0;
+            var firstSessionStartUtc = eventEntity.Sessions.Min(s => s.StartUtc);
+
+            var (admissionConfig, admissionError) = EventValidationHelper.ValidateAdmissionConfiguration(
+                eventEntity.AdmissionMode,
+                eventEntity.RegistrationOpensAtUtc,
+                eventEntity.RegistrationClosesAtUtc,
+                eventEntity.MaxRegistrationCapacity,
+                firstSessionStartUtc,
+                availableVenueCapacity,
+                defaultNullModeToOpen: false);
+
+            if (admissionConfig == null)
+            {
+                outcome = new EventOperationResult(
+                    EventOperationStatus.ValidationError,
+                    ErrorTitle: "Invalid Admission Configuration",
+                    ErrorDetail: admissionError);
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            await registrationQueryService.SyncQuotaInCurrentTransactionAsync(
+                eventEntity.Id,
+                admissionConfig.AdmissionMode,
+                admissionConfig.MaxRegistrationCapacity,
+                cancellationToken);
+
+            if (!string.Equals(eventEntity.Status, EventStatus.Published, StringComparison.Ordinal))
+            {
+                var now = DateTime.UtcNow;
+                eventEntity.Status = EventStatus.Published;
+                eventEntity.PublishedAtUtc = now;
+                eventEntity.UpdatedAtUtc = now;
+            }
+
             await dbContext.SaveChangesAsync(cancellationToken);
-        }
+            await transaction.CommitAsync(cancellationToken);
 
-        return new EventOperationResult(EventOperationStatus.Success, EventMappingHelpers.MapToManagedDto(eventEntity, lookup));
+            var counts = await registrationQueryService.GetCountsForEventAsync(eventEntity.Id, cancellationToken);
+            outcome = new EventOperationResult(EventOperationStatus.Success, EventMappingHelpers.MapToManagedDto(eventEntity, lookup, counts));
+        });
+
+        return outcome ?? new EventOperationResult(EventOperationStatus.ValidationError, ErrorTitle: "Error", ErrorDetail: "Unable to publish event.");
     }
 
     public async Task<EventOperationResult> UnpublishEventAsync(
@@ -588,15 +802,21 @@ public sealed class EventManagementService(
 
         string? bannerStorageKey = null;
         Guid? pendingDeletionId = null;
+        EventOperationResult? conflictOutcome = null;
 
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
             bannerStorageKey = null;
             pendingDeletionId = null;
+            conflictOutcome = null;
             dbContext.ChangeTracker.Clear();
 
             await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT id FROM events WHERE id = {eventId} FOR UPDATE",
+                cancellationToken);
 
             var target = await dbContext.Events
                 .Include(e => e.Sessions)
@@ -605,6 +825,27 @@ public sealed class EventManagementService(
 
             if (target == null)
             {
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            if (string.Equals(target.Status, EventStatus.Published, StringComparison.Ordinal))
+            {
+                conflictOutcome = new EventOperationResult(
+                    EventOperationStatus.Conflict,
+                    ErrorTitle: "Cannot Delete Published Event",
+                    ErrorDetail: "Published events cannot be deleted directly. Unpublish the event back to Draft first.");
+                await transaction.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            var regCounts = await registrationQueryService.GetCountsForEventAsync(eventId, cancellationToken);
+            if (regCounts.TotalCount > 0)
+            {
+                conflictOutcome = new EventOperationResult(
+                    EventOperationStatus.Conflict,
+                    ErrorTitle: "Cannot Delete Event With Registrations",
+                    ErrorDetail: "Cannot delete an event that already has participant registration records.");
                 await transaction.RollbackAsync(cancellationToken);
                 return;
             }
@@ -626,6 +867,11 @@ public sealed class EventManagementService(
             await transaction.CommitAsync(cancellationToken);
         });
 
+        if (conflictOutcome != null)
+        {
+            return conflictOutcome;
+        }
+
         if (pendingDeletionId.HasValue && !string.IsNullOrEmpty(bannerStorageKey))
         {
             await mediaDeletionService.TryExecuteImmediateDeletionAsync(pendingDeletionId.Value, bannerStorageKey, cancellationToken);
@@ -642,7 +888,8 @@ public sealed class EventManagementService(
             .ToList();
 
         var lookup = await reservationLookup.GetByIdsAsync(ids, cancellationToken);
-        return EventMappingHelpers.MapToManagedDto(entity, lookup);
+        var counts = await registrationQueryService.GetCountsForEventAsync(entity.Id, cancellationToken);
+        return EventMappingHelpers.MapToManagedDto(entity, lookup, counts);
     }
 
     internal static IResult ToErrorResult(EventOperationResult result) =>

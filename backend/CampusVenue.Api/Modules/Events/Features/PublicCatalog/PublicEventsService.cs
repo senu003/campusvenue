@@ -2,6 +2,7 @@ using System.Security.Claims;
 using CampusVenue.Api.Infrastructure.Data;
 using CampusVenue.Api.Modules.Events.Domain;
 using CampusVenue.Api.Modules.Events.Services;
+using CampusVenue.Api.Modules.Registrations.Services;
 using CampusVenue.Api.Modules.Reservations.Services;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,7 +30,8 @@ public sealed record PublicEventDetailResult(
 public sealed class PublicEventsService(
     CampusVenueDbContext dbContext,
     IConfirmedReservationLookupService reservationLookup,
-    EventsAuthorizationService eventsAuth)
+    EventsAuthorizationService eventsAuth,
+    IEventRegistrationQueryService registrationQueryService)
 {
     public const int MaxCalendarRangeDays = 93;
 
@@ -147,6 +149,7 @@ public sealed class PublicEventsService(
             .ToList();
 
         var lookup = await reservationLookup.GetByIdsAsync(reservationIds, cancellationToken);
+        var countsLookup = await registrationQueryService.GetCountsForEventsAsync(items.Select(e => e.Id), cancellationToken);
 
         var dtos = items.Select(e =>
         {
@@ -164,6 +167,11 @@ public sealed class PublicEventsService(
                 .ToList();
 
             var banner = EventMappingHelpers.MapBannerDto(e);
+            countsLookup.TryGetValue(e.Id, out var counts);
+            var activeCount = counts?.ActiveCount ?? 0;
+            int? remaining = e.MaxRegistrationCapacity.HasValue
+                ? Math.Max(0, e.MaxRegistrationCapacity.Value - activeCount)
+                : null;
 
             return new PublicEventSummaryDto(
                 e.Id,
@@ -172,6 +180,12 @@ public sealed class PublicEventsService(
                 e.Category,
                 e.OrganizingUnit,
                 e.Status,
+                e.AdmissionMode,
+                e.RegistrationOpensAtUtc,
+                e.RegistrationClosesAtUtc,
+                e.MaxRegistrationCapacity,
+                activeCount,
+                remaining,
                 banner != null,
                 banner,
                 e.PublishedAtUtc,
@@ -391,6 +405,10 @@ public sealed class PublicEventsService(
             .ToList();
 
         var banner = EventMappingHelpers.MapBannerDto(eventEntity);
+        var counts = await registrationQueryService.GetCountsForEventAsync(eventEntity.Id, cancellationToken);
+        int? remaining = eventEntity.MaxRegistrationCapacity.HasValue
+            ? Math.Max(0, eventEntity.MaxRegistrationCapacity.Value - counts.ActiveCount)
+            : null;
 
         var dto = new PublicEventDetailDto(
             eventEntity.Id,
@@ -399,6 +417,12 @@ public sealed class PublicEventsService(
             eventEntity.Category,
             eventEntity.OrganizingUnit,
             eventEntity.Status,
+            eventEntity.AdmissionMode,
+            eventEntity.RegistrationOpensAtUtc,
+            eventEntity.RegistrationClosesAtUtc,
+            eventEntity.MaxRegistrationCapacity,
+            counts.ActiveCount,
+            remaining,
             banner != null,
             banner,
             eventEntity.PublishedAtUtc,

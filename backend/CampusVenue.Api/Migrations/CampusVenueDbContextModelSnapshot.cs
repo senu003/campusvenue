@@ -32,6 +32,14 @@ namespace CampusVenue.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AdmissionMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Open")
+                        .HasColumnName("admission_mode");
+
                     b.Property<string>("BannerAltText")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -89,6 +97,10 @@ namespace CampusVenue.Api.Migrations
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("description");
 
+                    b.Property<int?>("MaxRegistrationCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_registration_capacity");
+
                     b.Property<string>("OrganizingUnit")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -97,6 +109,14 @@ namespace CampusVenue.Api.Migrations
                     b.Property<DateTime?>("PublishedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at_utc");
+
+                    b.Property<DateTime?>("RegistrationClosesAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registration_closes_at_utc");
+
+                    b.Property<DateTime?>("RegistrationOpensAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registration_opens_at_utc");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -138,9 +158,17 @@ namespace CampusVenue.Api.Migrations
 
                     b.ToTable("events", null, t =>
                         {
+                            t.HasCheckConstraint("ck_events_admission_mode", "admission_mode IN ('GeneralAdmission', 'AssignedSeating', 'Open')");
+
+                            t.HasCheckConstraint("ck_events_admission_mode_config", "(admission_mode = 'Open' AND max_registration_capacity IS NULL AND registration_opens_at_utc IS NULL AND registration_closes_at_utc IS NULL) OR (admission_mode IN ('GeneralAdmission', 'AssignedSeating') AND max_registration_capacity IS NOT NULL AND max_registration_capacity > 0 AND registration_opens_at_utc IS NOT NULL AND registration_closes_at_utc IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_events_banner_consistency", "(banner_storage_key IS NULL AND banner_original_file_name IS NULL AND banner_content_type IS NULL AND banner_size_bytes IS NULL AND banner_width IS NULL AND banner_height IS NULL) OR (banner_storage_key IS NOT NULL AND banner_original_file_name IS NOT NULL AND banner_content_type IS NOT NULL AND banner_size_bytes > 0 AND banner_width > 0 AND banner_height > 0)");
 
                             t.HasCheckConstraint("ck_events_category", "category IN ('Academic', 'Conference', 'Workshop', 'Seminar', 'Cultural', 'StudentClub', 'Sports', 'General')");
+
+                            t.HasCheckConstraint("ck_events_registration_capacity_positive", "max_registration_capacity IS NULL OR max_registration_capacity > 0");
+
+                            t.HasCheckConstraint("ck_events_registration_window", "(registration_opens_at_utc IS NULL AND registration_closes_at_utc IS NULL) OR (registration_opens_at_utc IS NOT NULL AND registration_closes_at_utc IS NOT NULL AND registration_closes_at_utc > registration_opens_at_utc)");
 
                             t.HasCheckConstraint("ck_events_status", "status IN ('Draft', 'Published')");
                         });
@@ -1082,6 +1110,195 @@ namespace CampusVenue.Api.Migrations
                     b.ToTable("role_assignment_audits", (string)null);
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Registrations.Domain.EventRegistration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AdmissionModeSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("admission_mode_snapshot");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at_utc");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<Guid>("ParticipantUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("participant_user_id");
+
+                    b.Property<DateTime>("RegisteredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registered_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_event_registrations");
+
+                    b.HasIndex("ParticipantUserId")
+                        .HasDatabaseName("ix_event_registrations_participant_user_id");
+
+                    b.HasIndex("EventId", "ParticipantUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_event_registrations_event_participant_active")
+                        .HasFilter("status <> 'Cancelled'");
+
+                    b.HasIndex("EventId", "Status")
+                        .HasDatabaseName("ix_event_registrations_event_id_status");
+
+                    b.ToTable("event_registrations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_event_registrations_admission_mode", "admission_mode_snapshot IN ('GeneralAdmission', 'AssignedSeating')");
+
+                            t.HasCheckConstraint("ck_event_registrations_cancellation_consistency", "(status = 'Cancelled' AND cancelled_at_utc IS NOT NULL) OR (status <> 'Cancelled' AND cancelled_at_utc IS NULL)");
+
+                            t.HasCheckConstraint("ck_event_registrations_status", "status IN ('Confirmed', 'AwaitingSeatSelection', 'Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Registrations.Domain.EventRegistrationQuota", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<int>("ActiveCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("active_count");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<int>("MaxCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_capacity");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("EventId")
+                        .HasName("pk_event_registration_quotas");
+
+                    b.ToTable("event_registration_quotas", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_event_registration_quotas_active_nonnegative", "active_count >= 0");
+
+                            t.HasCheckConstraint("ck_event_registration_quotas_max_capacity_positive", "max_capacity > 0");
+
+                            t.HasCheckConstraint("ck_event_registration_quotas_within_capacity", "active_count <= max_capacity");
+                        });
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Registrations.Domain.EventTicket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTime>("IssuedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at_utc");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<string>("QrNonce")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("qr_nonce");
+
+                    b.Property<Guid>("RegistrationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registration_id");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("revocation_reason");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Valid")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TicketReference")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("ticket_reference");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_event_tickets");
+
+                    b.HasIndex("OwnerUserId")
+                        .HasDatabaseName("ix_event_tickets_owner_user_id");
+
+                    b.HasIndex("RegistrationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_event_tickets_registration_id");
+
+                    b.HasIndex("TicketReference")
+                        .IsUnique()
+                        .HasDatabaseName("ux_event_tickets_ticket_reference");
+
+                    b.HasIndex("EventId", "Status")
+                        .HasDatabaseName("ix_event_tickets_event_id_status");
+
+                    b.ToTable("event_tickets", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_event_tickets_revocation_consistency", "(status = 'Revoked' AND revoked_at_utc IS NOT NULL) OR (status = 'Valid' AND revoked_at_utc IS NULL)");
+
+                            t.HasCheckConstraint("ck_event_tickets_status", "status IN ('Valid', 'Revoked')");
+                        });
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Reservations.Domain.BookingNotification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1707,6 +1924,69 @@ namespace CampusVenue.Api.Migrations
                     b.Navigation("TargetUser");
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Registrations.Domain.EventRegistration", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Events.Domain.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_registrations_events_event_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Identity.Domain.ApplicationUser", "ParticipantUser")
+                        .WithMany()
+                        .HasForeignKey("ParticipantUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_registrations_users_participant_user_id");
+
+                    b.Navigation("Event");
+
+                    b.Navigation("ParticipantUser");
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Registrations.Domain.EventRegistrationQuota", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Events.Domain.Event", "Event")
+                        .WithOne()
+                        .HasForeignKey("CampusVenue.Api.Modules.Registrations.Domain.EventRegistrationQuota", "EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_registration_quotas_events_event_id");
+
+                    b.Navigation("Event");
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Registrations.Domain.EventTicket", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Events.Domain.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_tickets_events_event_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Identity.Domain.ApplicationUser", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_tickets_users_owner_user_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Registrations.Domain.EventRegistration", "Registration")
+                        .WithOne("Ticket")
+                        .HasForeignKey("CampusVenue.Api.Modules.Registrations.Domain.EventTicket", "RegistrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_tickets_event_registrations_registration_id");
+
+                    b.Navigation("Event");
+
+                    b.Navigation("OwnerUser");
+
+                    b.Navigation("Registration");
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Reservations.Domain.BookingNotification", b =>
                 {
                     b.HasOne("CampusVenue.Api.Modules.Reservations.Domain.VenueBookingRequest", "BookingRequest")
@@ -1878,6 +2158,11 @@ namespace CampusVenue.Api.Migrations
                     b.Navigation("Managers");
 
                     b.Navigation("Media");
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Registrations.Domain.EventRegistration", b =>
+                {
+                    b.Navigation("Ticket");
                 });
 
             modelBuilder.Entity("CampusVenue.Api.Modules.Reservations.Domain.VenueBookingRequest", b =>

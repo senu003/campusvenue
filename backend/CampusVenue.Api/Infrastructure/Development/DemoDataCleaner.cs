@@ -61,7 +61,31 @@ internal static class DemoDataCleaner
             dbContext.ChangeTracker.Clear();
             await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-            // 1. EventSessions
+            // 1. EventTickets (must precede EventRegistrations and Events)
+            if (plan.EventTicketIds.Count > 0)
+            {
+                await dbContext.EventTickets
+                    .Where(t => plan.EventTicketIds.Contains(t.Id))
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
+
+            // 2. EventRegistrations (must precede Events and Users)
+            if (plan.EventRegistrationIds.Count > 0)
+            {
+                await dbContext.EventRegistrations
+                    .Where(r => plan.EventRegistrationIds.Contains(r.Id))
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
+
+            // 3. EventRegistrationQuotas
+            if (plan.EventRegistrationQuotaIds.Count > 0)
+            {
+                await dbContext.EventRegistrationQuotas
+                    .Where(q => plan.EventRegistrationQuotaIds.Contains(q.EventId))
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
+
+            // 4. EventSessions
             if (plan.EventSessionIds.Count > 0)
             {
                 await dbContext.EventSessions
@@ -252,6 +276,9 @@ internal static class DemoDataCleaner
 
     private sealed class CleanupPlan
     {
+        public List<Guid> EventTicketIds { get; } = [];
+        public List<Guid> EventRegistrationIds { get; } = [];
+        public List<Guid> EventRegistrationQuotaIds { get; } = [];
         public List<Guid> EventSessionIds { get; } = [];
         public List<Guid> EventReservationIds { get; } = [];
         public List<Guid> EventIds { get; } = [];
@@ -287,6 +314,9 @@ internal static class DemoDataCleaner
         }
 
         // Load existing manifest-scoped IDs and verify against non-manifest dependents
+        var mTicketIds = manifest.EventTicketIds.ToHashSet();
+        var mRegIds = manifest.EventRegistrationIds.ToHashSet();
+        var mQuotaIds = manifest.EventRegistrationQuotaIds.ToHashSet();
         var mSessionIds = manifest.EventSessionIds.ToHashSet();
         var mEventResIds = manifest.EventReservationIds.ToHashSet();
         var mEventIds = manifest.EventIds.ToHashSet();
@@ -303,6 +333,41 @@ internal static class DemoDataCleaner
         var mEquipTypeIds = manifest.EquipmentTypeIds.ToHashSet();
         var mAccFeatIds = manifest.AccessibilityFeatureIds.ToHashSet();
         var mUserIds = manifest.UserIds.ToHashSet();
+
+        // 0a. EventTickets
+        var existingTickets = await dbContext.EventTickets
+            .AsNoTracking()
+            .Where(t => mTicketIds.Contains(t.Id))
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+        plan.EventTicketIds.AddRange(existingTickets);
+        var deletingTicketSet = existingTickets.ToHashSet();
+
+        // 0b. EventRegistrations (only if no remaining non-manifest tickets reference them)
+        var existingRegs = await dbContext.EventRegistrations
+            .AsNoTracking()
+            .Where(r => mRegIds.Contains(r.Id))
+            .Select(r => new { r.Id, r.EventId })
+            .ToListAsync(cancellationToken);
+
+        var blockedRegsByTicket = await dbContext.EventTickets
+            .AsNoTracking()
+            .Where(t => mRegIds.Contains(t.RegistrationId) && !deletingTicketSet.Contains(t.Id))
+            .Select(t => t.RegistrationId)
+            .ToHashSetAsync(cancellationToken);
+
+        foreach (var reg in existingRegs)
+        {
+            if (blockedRegsByTicket.Contains(reg.Id))
+            {
+                plan.SkippedReasons.Add($"EventRegistration {reg.Id} preserved because non-manifest tickets depend on it.");
+            }
+            else
+            {
+                plan.EventRegistrationIds.Add(reg.Id);
+            }
+        }
+        var deletingRegSet = plan.EventRegistrationIds.ToHashSet();
 
         // 1. EventSessions
         var existingSessions = await dbContext.EventSessions
@@ -340,7 +405,7 @@ internal static class DemoDataCleaner
         }
         var deletingEventResSet = plan.EventReservationIds.ToHashSet();
 
-        // 3. Events (only if no remaining EventReservations or EventSessions reference them)
+        // 3. Events (only if no remaining EventReservations, EventSessions, EventRegistrations, or EventTickets reference them)
         var existingEvents = await dbContext.Events
             .AsNoTracking()
             .Where(e => mEventIds.Contains(e.Id))
@@ -353,11 +418,26 @@ internal static class DemoDataCleaner
             .Select(er => er.EventId)
             .ToHashSetAsync(cancellationToken);
 
+        var remainingRegsByEvent = await dbContext.EventRegistrations
+            .AsNoTracking()
+            .Where(r => mEventIds.Contains(r.EventId) && !deletingRegSet.Contains(r.Id))
+            .Select(r => r.EventId)
+            .ToHashSetAsync(cancellationToken);
+
+        var remainingTicketsByEvent = await dbContext.EventTickets
+            .AsNoTracking()
+            .Where(t => mEventIds.Contains(t.EventId) && !deletingTicketSet.Contains(t.Id))
+            .Select(t => t.EventId)
+            .ToHashSetAsync(cancellationToken);
+
         foreach (var ev in existingEvents)
         {
-            if (remainingEventResByEvent.Contains(ev.Id) || remainingSessionsForEventRes.Any(s => s.EventId == ev.Id))
+            if (remainingEventResByEvent.Contains(ev.Id)
+                || remainingSessionsForEventRes.Any(s => s.EventId == ev.Id)
+                || remainingRegsByEvent.Contains(ev.Id)
+                || remainingTicketsByEvent.Contains(ev.Id))
             {
-                plan.SkippedReasons.Add($"Event '{ev.Title}' ({ev.Id}) preserved because non-manifest links/sessions depend on it.");
+                plan.SkippedReasons.Add($"Event '{ev.Title}' ({ev.Id}) preserved because non-manifest links, sessions, registrations, or tickets depend on it.");
             }
             else
             {
@@ -369,6 +449,27 @@ internal static class DemoDataCleaner
             }
         }
         var deletingEventSet = plan.EventIds.ToHashSet();
+
+        // 3b. EventRegistrationQuotas (delete only when the backing demo event is also being deleted)
+        var existingQuotas = await dbContext.EventRegistrationQuotas
+            .AsNoTracking()
+            .Where(q => mQuotaIds.Contains(q.EventId))
+            .Select(q => q.EventId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var quotaEventId in existingQuotas)
+        {
+            if (deletingEventSet.Contains(quotaEventId)
+                && !remainingRegsByEvent.Contains(quotaEventId)
+                && !remainingTicketsByEvent.Contains(quotaEventId))
+            {
+                plan.EventRegistrationQuotaIds.Add(quotaEventId);
+            }
+            else
+            {
+                plan.SkippedReasons.Add($"EventRegistrationQuota ({quotaEventId}) preserved because the event or non-manifest registrations still depend on it.");
+            }
+        }
 
         // 4. ConfirmedReservations (only if no remaining EventReservations or EventSessions reference them)
         var existingConfRes = await dbContext.ConfirmedReservations
@@ -581,6 +682,8 @@ internal static class DemoDataCleaner
         foreach (var u in existingUsers)
         {
             var hasRemainingDependents =
+                await dbContext.EventTickets.AnyAsync(x => x.OwnerUserId == u.Id && !deletingTicketSet.Contains(x.Id), cancellationToken) ||
+                await dbContext.EventRegistrations.AnyAsync(x => x.ParticipantUserId == u.Id && !deletingRegSet.Contains(x.Id), cancellationToken) ||
                 await dbContext.Events.AnyAsync(x => (x.CoordinatorId == u.Id || x.CreatedByUserId == u.Id) && !deletingEventSet.Contains(x.Id), cancellationToken) ||
                 await dbContext.ConfirmedReservations.AnyAsync(x => x.ConfirmedByUserId == u.Id && !deletingConfResSet.Contains(x.Id), cancellationToken) ||
                 await dbContext.BookingNotifications.AnyAsync(x => x.RecipientUserId == u.Id && !deletingNotifSet.Contains(x.Id) && !deletingBookingSet.Contains(x.BookingRequestId), cancellationToken) ||
@@ -607,6 +710,9 @@ internal static class DemoDataCleaner
     {
         var prefix = dryRun ? "[DRY RUN] " : string.Empty;
         Console.WriteLine($"{prefix}Manifest-scoped cleanup plan for '{DemoDatabaseGuard.RequiredDatabaseName}':");
+        Console.WriteLine($"  event_tickets:               {plan.EventTicketIds.Count}");
+        Console.WriteLine($"  event_registrations:         {plan.EventRegistrationIds.Count}");
+        Console.WriteLine($"  event_registration_quotas:   {plan.EventRegistrationQuotaIds.Count}");
         Console.WriteLine($"  event_sessions:              {plan.EventSessionIds.Count}");
         Console.WriteLine($"  event_reservations:          {plan.EventReservationIds.Count}");
         Console.WriteLine($"  events:                      {plan.EventIds.Count}");
@@ -638,6 +744,9 @@ internal static class DemoDataCleaner
 
     private static void PruneDeletedFromManifest(DemoDataManifest manifest, CleanupPlan plan)
     {
+        manifest.EventTicketIds.RemoveAll(id => plan.EventTicketIds.Contains(id));
+        manifest.EventRegistrationIds.RemoveAll(id => plan.EventRegistrationIds.Contains(id));
+        manifest.EventRegistrationQuotaIds.RemoveAll(id => plan.EventRegistrationQuotaIds.Contains(id));
         manifest.EventSessionIds.RemoveAll(id => plan.EventSessionIds.Contains(id));
         manifest.EventReservationIds.RemoveAll(id => plan.EventReservationIds.Contains(id));
         manifest.EventIds.RemoveAll(id => plan.EventIds.Contains(id));

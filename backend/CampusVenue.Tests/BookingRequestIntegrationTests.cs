@@ -188,7 +188,7 @@ public class BookingRequestIntegrationTests : IClassFixture<TestWebApplicationFa
         {
             Id = Guid.NewGuid(),
             Name = $"Test Venue {codePrefix}",
-            Code = $"{codePrefix}-{Guid.NewGuid():N}"[..12].ToUpper(),
+            Code = $"{codePrefix}-{Guid.NewGuid():N}"[..Math.Min(48, codePrefix.Length + 9)].ToUpper(),
             Type = "Central",
             ManagingUnit = "Facilities Dept",
             Capacity = 200,

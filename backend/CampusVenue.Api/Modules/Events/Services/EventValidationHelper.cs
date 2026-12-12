@@ -17,6 +17,13 @@ internal sealed record ValidatedSessionFields(
     DateTime EndUtc
 );
 
+internal sealed record ValidatedAdmissionConfig(
+    string AdmissionMode,
+    DateTime? RegistrationOpensAtUtc,
+    DateTime? RegistrationClosesAtUtc,
+    int? MaxRegistrationCapacity
+);
+
 /// <summary>
 /// Pure validation and temporal invariant checks for events and multi-session schedules.
 /// Relies on ConfirmedReservation [EventStartUtc, EventEndUtc] bounds without duplicating venue availability logic.
@@ -130,5 +137,79 @@ internal static class EventValidationHelper
         }
 
         return (new ValidatedSessionFields(title, description, startUtc, endUtc), null, false);
+    }
+
+    public static (ValidatedAdmissionConfig? Value, string? ErrorMessage) ValidateAdmissionConfiguration(
+        string? rawAdmissionMode,
+        DateTime? rawOpensAtUtc,
+        DateTime? rawClosesAtUtc,
+        int? rawMaxCapacity,
+        DateTime? firstSessionStartUtc,
+        int availableVenueCapacity,
+        bool defaultNullModeToOpen = false)
+    {
+        string admissionMode;
+        if (string.IsNullOrWhiteSpace(rawAdmissionMode))
+        {
+            if (!defaultNullModeToOpen)
+            {
+                return (null, $"Admission mode is required. Supported modes: {string.Join(", ", EventAdmissionMode.All)}.");
+            }
+
+            if (rawOpensAtUtc.HasValue || rawClosesAtUtc.HasValue || rawMaxCapacity.HasValue)
+            {
+                return (null, $"Specify admissionMode explicitly when configuring registration window or capacity. Supported modes: {string.Join(", ", EventAdmissionMode.All)}.");
+            }
+
+            admissionMode = EventAdmissionMode.Open;
+        }
+        else if (!EventAdmissionMode.TryNormalize(rawAdmissionMode, out admissionMode))
+        {
+            return (null, $"Invalid admission mode '{rawAdmissionMode}'. Supported modes: {string.Join(", ", EventAdmissionMode.All)}.");
+        }
+
+        if (string.Equals(admissionMode, EventAdmissionMode.Open, StringComparison.Ordinal))
+        {
+            if (rawOpensAtUtc.HasValue || rawClosesAtUtc.HasValue || rawMaxCapacity.HasValue)
+            {
+                return (null, "Registration opening/closing times and maximum registration capacity are not applicable for Open admission events.");
+            }
+
+            return (new ValidatedAdmissionConfig(EventAdmissionMode.Open, null, null, null), null);
+        }
+
+        if (!rawOpensAtUtc.HasValue || !rawClosesAtUtc.HasValue)
+        {
+            return (null, $"Both registrationOpensAtUtc and registrationClosesAtUtc are required for {admissionMode} events.");
+        }
+
+        var opensAtUtc = DateTime.SpecifyKind(rawOpensAtUtc.Value, DateTimeKind.Utc);
+        var closesAtUtc = DateTime.SpecifyKind(rawClosesAtUtc.Value, DateTimeKind.Utc);
+
+        if (closesAtUtc <= opensAtUtc)
+        {
+            return (null, "Registration closing time must be strictly after registration opening time.");
+        }
+
+        if (firstSessionStartUtc.HasValue)
+        {
+            var firstStartUtc = DateTime.SpecifyKind(firstSessionStartUtc.Value, DateTimeKind.Utc);
+            if (closesAtUtc >= firstStartUtc)
+            {
+                return (null, $"Registration must close strictly before the first scheduled session begins ({firstStartUtc:yyyy-MM-dd HH:mm} UTC).");
+            }
+        }
+
+        if (!rawMaxCapacity.HasValue || rawMaxCapacity.Value <= 0)
+        {
+            return (null, $"Maximum registration capacity must be a positive integer for {admissionMode} events.");
+        }
+
+        if (availableVenueCapacity > 0 && rawMaxCapacity.Value > availableVenueCapacity)
+        {
+            return (null, $"Configured registration capacity ({rawMaxCapacity.Value}) cannot exceed the available venue capacity ({availableVenueCapacity}).");
+        }
+
+        return (new ValidatedAdmissionConfig(admissionMode, opensAtUtc, closesAtUtc, rawMaxCapacity.Value), null);
     }
 }

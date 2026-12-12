@@ -11,6 +11,7 @@ import {
   MapPin,
   RefreshCw,
   Search,
+  Ticket,
 } from 'lucide-react';
 import {
   fetchPublicEventCalendar,
@@ -26,6 +27,8 @@ import type {
   PublicEventSummaryDto,
 } from './types';
 import {
+  ADMISSION_MODE_BADGE_STYLES,
+  ADMISSION_MODE_LABELS,
   CATEGORY_BADGE_STYLES,
   CATEGORY_LABELS,
   EVENT_CATEGORIES,
@@ -36,7 +39,15 @@ import {
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export const PublicEventsCalendar: React.FC = () => {
+interface PublicEventsCalendarProps {
+  onSignInRequested?: () => void;
+  onRegistrationChanged?: () => void;
+}
+
+export const PublicEventsCalendar: React.FC<PublicEventsCalendarProps> = ({
+  onSignInRequested,
+  onRegistrationChanged,
+}) => {
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
 
   // Shared filter inputs
@@ -497,14 +508,24 @@ export const PublicEventsCalendar: React.FC = () => {
 
                     <div className="p-4 flex-1 flex flex-col justify-between space-y-3 text-xs">
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${
-                              CATEGORY_BADGE_STYLES[ev.category]
-                            }`}
-                          >
-                            {CATEGORY_LABELS[ev.category]}
-                          </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${
+                                CATEGORY_BADGE_STYLES[ev.category]
+                              }`}
+                            >
+                              {CATEGORY_LABELS[ev.category]}
+                            </span>
+                            <span
+                              data-testid={`public-event-admission-${ev.id}`}
+                              className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border ${
+                                ADMISSION_MODE_BADGE_STYLES[ev.admissionMode]
+                              }`}
+                            >
+                              {ADMISSION_MODE_LABELS[ev.admissionMode]}
+                            </span>
+                          </div>
                           <span className="text-[11px] font-semibold text-indigo-700">
                             {ev.sessionCount} {ev.sessionCount === 1 ? 'session' : 'sessions'}
                           </span>
@@ -535,6 +556,24 @@ export const PublicEventsCalendar: React.FC = () => {
                             <span className="truncate">{ev.venueNames.join(', ')}</span>
                           </div>
                         )}
+
+                        <div
+                          data-testid={`public-event-capacity-${ev.id}`}
+                          className="flex items-center gap-1.5 text-[11px] text-slate-600"
+                        >
+                          <Ticket className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          {ev.admissionMode === 'Open' ? (
+                            <span>No registration required</span>
+                          ) : (
+                            <span>
+                              {ev.activeRegistrationCount}/{ev.maxRegistrationCapacity ?? 0} registered
+                              {' '}&bull;{' '}
+                              {ev.remainingCapacity === 0
+                                ? 'Full'
+                                : `${ev.remainingCapacity ?? 0} spots left`}
+                            </span>
+                          )}
+                        </div>
 
                         <button
                           type="button"
@@ -783,6 +822,11 @@ export const PublicEventsCalendar: React.FC = () => {
             if (activeEventId) {
               void openEventDetail(activeEventId);
             }
+          }}
+          onSignInRequested={onSignInRequested}
+          onRegistrationChanged={() => {
+            void loadList();
+            onRegistrationChanged?.();
           }}
         />
       )}

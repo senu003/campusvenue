@@ -47,10 +47,10 @@ All accounts are provisioned using ASP.NET Core Identity `UserManager<Applicatio
 | `uniadmin@demo.campus.internal` | `UniversityAdmin` | **Disabled initially** (enroll via UI) | Platform governance, user directory, building/venue/catalog creation after UI MFA enrollment |
 | `facility.central@demo.campus.internal` | `FacilityAdmin` | Disabled | Assigned manager for `SEN-AUD-01`, `ENG-LT-A`, `ENG-LAB-202` |
 | `facility.arts@demo.campus.internal` | `FacilityAdmin` | Disabled | Assigned manager for `HUM-SEM-204`, `INNOV-MPH-01`, `ST-PAV-02`, `HUM-ARCH-99` |
-| `coordinator.tech@demo.campus.internal` | `EventCoordinator` | Disabled | Technical coordinator owning Published & Draft events plus 2 unlinked confirmed reservations |
-| `coordinator.culture@demo.campus.internal` | `EventCoordinator` | Disabled | Cultural coordinator owning Published & Draft events plus 1 unlinked confirmed reservation |
-| `requester.student@demo.campus.internal` | `EventCoordinator` | Disabled | Student society booking requester owning `PendingReview`, `ApprovedWithConditions`, `AwaitingConfirmation`, `Rejected`, and 1 unlinked confirmed reservation |
-| `participant@demo.campus.internal` | `Participant` | Disabled | Normal university user / attendee (can browse public events and venue catalog; blocked from coordinator/admin mutations) |
+| `coordinator.tech@demo.campus.internal` | `EventCoordinator` | Disabled | Technical coordinator owning Published & Draft events, Event 6 (*AI Ethics & Policy Forum*), attendees, and 2 unlinked confirmed reservations |
+| `coordinator.culture@demo.campus.internal` | `EventCoordinator` | Disabled | Cultural coordinator owning Published & Draft events plus 1 unlinked confirmed reservation (and holds 1 ticket on Event 1) |
+| `requester.student@demo.campus.internal` | `EventCoordinator` | Disabled | Student society booking requester owning booking flow scenarios, 1 `AwaitingSeatSelection` registration, 1 cancelled/revoked registration, and 1 unlinked confirmed reservation |
+| `participant@demo.campus.internal` | `Participant` | Disabled | Normal university participant / attendee holding 1 Confirmed ticket, 1 `AwaitingSeatSelection` registration, and left unregistered for Event 6 live registration tests (blocked from coordinator/admin actions) |
 | `staff.candidate@demo.campus.internal` | `Participant` | Disabled | Safe target account for testing **Users** role assignment (`Participant` &harr; `FacilityAdmin` / `EventCoordinator`) |
 
 > [!NOTE]
@@ -107,24 +107,29 @@ All accounts are provisioned using ASP.NET Core Identity `UserManager<Applicatio
 - **Calendar Coverages & Blocks** (aligned to university local time UTC+05:30 relative to seed date `D`):
   - Active coverages (`D-14` to `D+90`) on 5 venues; expired coverage (`D-45` to `D-1`) on `ST-PAV-02`.
   - Scheduled blocks: `SEN-AUD-01` Exam block (`D+5` `09:00–12:00 SLT`), `ENG-LT-A` Class block (`D+5` `10:00–12:00 SLT`), `ENG-LAB-202` Maintenance (`D+8` `14:00–17:00 SLT`), `HUM-SEM-204` Class (`D+10` `09:00–11:30 SLT`), `INNOV-MPH-01` ExternalBooking (`D+12` `18:00–21:00 SLT`).
-- **Booking Requests & Confirmed Reservations (17 requests &rarr; 10 confirmed reservations)**:
-  - **10 `Confirmed`**: 6 backing Phase 6 events + **4 unlinked** (`coordinator.tech` &times;2, `coordinator.culture` &times;1, `requester.student` &times;1)
+- **Booking Requests & Confirmed Reservations (18 requests &rarr; 11 confirmed reservations)**:
+  - **11 `Confirmed`**: 7 backing Phase 6/7 events + **4 unlinked** (`coordinator.tech` &times;2, `coordinator.culture` &times;1, `requester.student` &times;1)
   - **1 `AwaitingConfirmation`**: `requester.student` on `ENG-LAB-202` (`D+16`)
   - **1 `ApprovedWithConditions`**: `requester.student` on `INNOV-MPH-01` (`D+19`)
   - **3 `PendingReview`**: `coordinator.culture` (`SEN-AUD-01`), `requester.student` (`ENG-LT-A`), `coordinator.tech` (`INNOV-MPH-01`)
   - **2 `Rejected`**: `coordinator.tech` (`SEN-AUD-01`), `requester.student` (`HUM-SEM-204`)
-- **Phase 6 Events (5 events: 3 Published, 2 Draft)**:
+- **Events & Admission Configurations (6 events: 4 Published, 2 Draft)**:
   - **Published**:
-    1. *Annual Engineering & AI Symposium 2026* (`Conference`, `coordinator.tech`, 2 venues / 2 confirmed reservations, 3 sessions, PNG banner)
-    2. *Campus Cultural Arts & Music Evening* (`Cultural`, `coordinator.culture`, `INNOV-MPH-01`, 2 sessions, PNG banner)
-    3. *Academic Research Writing Bootcamp* (`Workshop`, `coordinator.tech`, `HUM-SEM-204`, 1 session)
+    1. *Annual Engineering & AI Symposium 2026* (`Conference`, `coordinator.tech`, `SEN-AUD-01` & `ENG-LAB-202`, 3 sessions, PNG banner, **`GeneralAdmission`**, cap `45`, open registration window)
+    2. *Campus Cultural Arts & Music Evening* (`Cultural`, `coordinator.culture`, `INNOV-MPH-01`, 2 sessions, PNG banner, **`AssignedSeating`**, cap `180`, open registration window)
+    3. *Academic Research Writing Bootcamp* (`Workshop`, `coordinator.tech`, `HUM-SEM-204`, 1 session, **`Open`** admission — no registration required)
+    4. *University AI Ethics & Policy Forum* (`Seminar`, `coordinator.tech`, `ENG-LT-A` via `demo-seed-br-18`, 1 session, PNG banner, **`GeneralAdmission`**, cap `120` — `participant@demo` intentionally unregistered for live browser sign-up testing)
   - **Draft** (hidden from public catalog & calendar):
-    1. *Spring Hackathon Kickoff & Orientation* (`StudentClub`, `coordinator.tech`, `INNOV-MPH-01`, 2 sessions, PNG banner)
-    2. *Leadership & Debate Society Invitational* (`Academic`, `coordinator.culture`, `ENG-LT-A`, 1 session)
+    1. *Spring Hackathon Kickoff & Orientation* (`StudentClub`, `coordinator.tech`, `INNOV-MPH-01`, 2 sessions, PNG banner, **`GeneralAdmission`**, cap `150`)
+    2. *Leadership & Debate Society Invitational* (`Academic`, `coordinator.culture`, `ENG-LT-A`, 1 session, **`AssignedSeating`**, cap `100`)
+- **Registrations & Digital Tickets (6 registrations &rarr; 4 digital tickets)**:
+  - *Annual Engineering & AI Symposium 2026* (`GeneralAdmission`, cap `45`): `participant@demo` (**Confirmed** + Valid QR Ticket), `coordinator.culture@demo` (**Confirmed** + Valid QR Ticket), `requester.student@demo` (**Cancelled** + Revoked Ticket).
+  - *Campus Cultural Arts & Music Evening* (`AssignedSeating`, cap `180`): `participant@demo` (**`AwaitingSeatSelection`**, no ticket yet), `requester.student@demo` (**`AwaitingSeatSelection`**, no ticket yet).
+  - *University AI Ethics & Policy Forum* (`GeneralAdmission`, cap `120`): `staff.candidate@demo` (**Confirmed** + Valid QR Ticket).
 
 ---
 
-## 5. Browser Testing Checklist (15 Scenarios)
+## 5. Browser Testing Checklist (20 Scenarios)
 
 Use this checklist in the browser at `http://localhost:3000`:
 
@@ -168,15 +173,24 @@ Use this checklist in the browser at `http://localhost:3000`:
 15. **Authorization restrictions between different account types**
     - `participant`: cannot see **Review Queue**, **Calendar & Rules**, **Manage My Events**, or **Users**; API calls to booking/event/admin mutations return `403`.
     - `facility.central` vs `facility.arts`: `facility.central` cannot see `HUM-SEM-204` / `INNOV-MPH-01` in **Review Queue** or modify their rules/blocks/media (`403`).
-    - `coordinator.tech` vs `coordinator.culture`: `coordinator.tech` sees only their own events/reservations in **Manage My Events** and cannot edit/publish/view Draft events owned by `coordinator.culture`.
-    - `uniadmin` before MFA: cannot access **Users** or admin endpoints until MFA is enrolled and verified via 2FA sign-in.
+    - `coordinator.tech` vs `coordinator.culture`: `coordinator.tech` sees only their own events/reservations in **Manage My Events** and cannot edit/publish/view Draft events owned by `coordinator.culture` or view attendees on the other coordinator's events (`403`).
+    - `uniadmin` before MFA: cannot access **Users**, **Create Venue**, or administrative event/attendee overrides until MFA is enrolled and verified via 2FA sign-in.
+16. **Public admission mode visibility (`Open` vs. `GeneralAdmission` vs. `AssignedSeating`)**
+    - Browse **Events & Calendar** while signed out: inspect admission badges and remaining capacity counts (`Open` shows *"No registration required"*, *Symposium* shows active/remaining against `45`, *Ethics Forum* against `120`, *Cultural Evening* shows `Assigned Seating`). Opening *Academic Research Writing Bootcamp* shows the no-registration notice with no register button. Opening *University AI Ethics & Policy Forum* shows **Sign In to Register**.
+17. **Participant `GeneralAdmission` registration & QR digital ticket**
+    - Sign in as `participant@demo.campus.internal`, open *University AI Ethics & Policy Forum*, click **Register for Event**, confirm immediate status `Confirmed`, and click **View Ticket (`TCK-...`)** to verify the Data Protection–protected SVG QR code modal renders cleanly (containing a protected token reference without personal email or internal DB primary keys).
+18. **`My Registrations & Tickets`, cancellation & capacity restoration**
+    - Open **Events & Calendar** &rarr; **My Registrations & Tickets**. Inspect valid tickets on *Annual Engineering & AI Symposium 2026* and *University AI Ethics & Policy Forum*, click **Cancel Registration** &rarr; **Confirm Cancel** on *University AI Ethics & Policy Forum*, confirm ticket status changes to **Revoked** (QR code removed with revocation reason) and remaining capacity increments back to `119 / 120`.
+19. **`AssignedSeating` reservation (`AwaitingSeatSelection`)**
+    - Inspect *Campus Cultural Arts & Music Evening* (in detail modal or **My Registrations & Tickets**) as `participant` or `staff.candidate`. Confirm status displays **`Awaiting Seat Selection`** with the notice explaining interactive 2D seat selection arrives in Phases 8–9 and that no fake seat number or admission-valid ticket is issued yet.
+20. **Coordinator admission configuration & attendee roster**
+    - Sign in as `coordinator.tech`, open **Manage My Events** &rarr; *Annual Engineering & AI Symposium 2026*: confirm `Attendees (2)` badge reflects active participants (`requester.student` shown as `Cancelled` with `Revoked` ticket). Open **Edit Event** to verify changing admission mode is locked while active registrations exist (`409` on API if attempted) and reducing capacity below active count is blocked.
 
 ---
 
 ## 6. Workflows Not Yet Implemented (Cannot Be Demonstrated Yet)
 
-Per the CampusVenue roadmap (Phases 7–13 remain *Planned*):
-- **Participant Registration & Admission Modes (Phase 7)**: Assigned Seating vs. General Admission vs. Open registration, participant ticket issuance, and QR codes are not implemented yet.
-- **Interactive 2D Seating Layout Editor & Seat Holds (Phases 8–9)**: Vector hall maps and 10-minute transactional seat holds are not implemented yet.
-- **Real-Time SignalR & External SMTP Notifications (Phase 10)**: Emails are captured in the local **Dev Mailbox** (`/dev/mailbox`); SignalR live pushes and SMTP delivery are not implemented yet.
-- **QR Attendance Check-In & Utilization Reports (Phase 11)** and **Recurring Semester Calendar Rules (legacy Phase 3)** are not implemented yet.
+Per the CampusVenue roadmap (Phases 8–13 remain *Planned*):
+- **Interactive 2D Seating Layout Editor & Seat Holds (Phases 8–9)**: Vector hall maps, section/tier/seat definitions, seat allocation, and 10-minute transactional seat holds are not implemented yet (`AssignedSeating` stops at capacity-checked `AwaitingSeatSelection` place reservation in Phase 7).
+- **Real-Time SignalR & External SMTP Notifications (Phase 10)**: Emails are captured in the local **Dev Mailbox** (`/dev/mailbox`); SignalR live pushes and external SMTP delivery are not implemented yet.
+- **QR Attendance Check-In & Utilization Reports (Phase 11)** and **Recurring Semester Calendar Rules (legacy Phase 3)** are not implemented yet (tickets display QR payloads protected with Data Protection, while scanner check-in endpoints arrive in Phase 11).

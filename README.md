@@ -64,7 +64,8 @@ Phase 2 (2.1–2.2) — Buildings/Media:    [====================] 100% (Complet
 Phases 3–4 — Availability & Approvals:  [==================--] Core Delivered via Phase 1C (Recurring rules & SignalR deferred)
 Phase 5 — Venue Recommendations:        [====================] 100% (Completed & Verified)
 Phase 6 — Events & Public Calendar:     [====================] 100% (Completed & Verified)
-Phases 7–13 — Registrations, Seating:   [                    ]   0% (Planned)
+Phase 7 — Registration & Admission:     [====================] 100% (Completed & Verified)
+Phases 8–13 — 2D Seating, SignalR, Ops: [                    ]   0% (Planned)
 ```
 
 | Capability | Status | Target Milestone | Description |
@@ -91,7 +92,7 @@ Phases 7–13 — Registrations, Seating:   [                    ]   0% (Planned
 | **Coordinator Space Requests & Approvals** | :white_check_mark: **Delivered via Phase 1C.2 & 1C.3** | Phase 4 | Reservation state machine, manager review queue, outbox email (`DevMailbox`), and GiST conflict prevention delivered via Phase 1C.2 & 1C.3; live SignalR & SMTP relay planned in Phase 10. |
 | **Explainable Venue Recommendations** | :white_check_mark: **Implemented & Verified** | Phase 5 | Deterministic rule-based filtering & 100-point scoring (`POST /api/venues/recommendations`), capacity/equipment/accessibility/availability matching, rejection rationales, and React `VenueRecommendationsPanel`. |
 | **Event Creation & Publication** | :white_check_mark: **Implemented & Verified** | Phase 6 | Events module (`Event`, `EventReservation`, `EventSession`) backed by confirmed reservations, PostgreSQL GiST session exclusion constraints, Draft/Published lifecycle, banner storage via `IMediaStorage`, public catalog/calendar API, and React `EventsScreen`. |
-| **Participant Registration & Tickets** | :hourglass: *Planned* | Phase 7 | Admission modes (assigned vs. general vs. open), digital tickets, QR codes. |
+| **Participant Registration & Tickets** | :white_check_mark: **Implemented & Verified** | Phase 7 | Dedicated `Registrations` module with `GeneralAdmission`, `AssignedSeating` (`AwaitingSeatSelection`), and `Open` modes, PostgreSQL `FOR UPDATE` + atomic quota concurrency protection, Data Protection QR tickets (`QRCoder`), coordinator attendee management, and `My Registrations & Tickets` UI. |
 | **Interactive 2D Hall Layout Editor** | :hourglass: *Planned* | Phase 8 | SVG/Canvas layout designer, seat tiers, sections, immutable layout versions. |
 | **Concurrent-Safe Seat Hold Engine** | :hourglass: *Planned* | Phase 9 | PostgreSQL serializable/row locks, 10-minute hold expiration worker. |
 | **Real-Time SignalR & Notifications** | :hourglass: *Planned* | Phase 10 | WebSocket live seat state updates and background email alerts. |
@@ -456,7 +457,7 @@ CampusVenue adheres to a structured, 13-phase engineering roadmap:
 - **Phase 4 (Delivered via Phase 1C.2 & 1C.3)**: Coordinator Space Requests and Approval Workflow (live SignalR/SMTP relay planned in Phase 10).
 - **Phase 5 (Completed & Verified)**: Explainable Venue Recommendations Engine (`POST /api/venues/recommendations` & `VenueRecommendationsPanel`).
 - **Phase 6 (Completed & Verified)**: Event Creation, Multi-Session Scheduling, Banners, and Public Calendar (`Events` module & `EventsScreen`).
-- **Phase 7**: Participant Registration and Admission Modes.
+- **Phase 7 (Completed & Verified)**: Participant Registration, Admission Modes (`GeneralAdmission`, `AssignedSeating`, `Open`), Concurrency-Safe Capacity Protection, and Data Protection Digital QR Tickets (`Registrations` module & `EventsScreen`).
 - **Phase 8**: Interactive 2D Hall Layout Editor.
 - **Phase 9**: Concurrent-Safe Seat Reservation and Allocation Engine.
 - **Phase 10**: Real-Time Updates via SignalR and Reliable Notifications.
@@ -505,6 +506,7 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
   - [Phase 2.2.2 Completion Report (Venue Media Management)](docs/progress/phase-2-2-2-completion.md)
   - [Phase 5 Completion Report (Explainable Venue Recommendations)](docs/progress/phase-5-completion.md)
   - [Phase 6 Completion Report (Event Creation & Publication)](docs/progress/phase-6-completion.md)
+  - [Phase 7 Completion Report (Participant Registration & Admission Modes)](docs/progress/phase-7-completion.md)
 - **Governance**:
   - [Antigravity Engineering Directives](AGENTS.md)
   - [Contributing Guidelines](CONTRIBUTING.md)
@@ -514,7 +516,7 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
 
 ## 21. Project Status & Known Limitations
 
-- **Current Status**: **Phase 6 Completed & Verified (Event Creation & Publication)**; **Phase 2.2.2 Cloudflare R2 Live Integration Verified**.
+- **Current Status**: **Phase 7 Completed & Verified (Participant Registration & Admission Modes)**; **Phase 2.2.2 Cloudflare R2 Live Integration Verified**.
 - **Implemented Capabilities**:
   - ASP.NET Core Identity authentication with same-origin HttpOnly cookies (`CampusVenue.Auth`), MFA enrollment with local vector QR codes, recovery codes, and `UniversityAdminWithMfa` policy.
   - Operator-only administrative elevation CLI and audited staff role management (`FacilityAdmin`, `EventCoordinator`) with concurrency conflict detection.
@@ -527,9 +529,12 @@ See [docs/product/roadmap.md](docs/product/roadmap.md) for detailed deliverables
   - General venue rules management (`GeneralRules` text on `Venue`) protected by `FacilitiesAuthorizationService` (`UniversityAdminWithMfa` or assigned `FacilityAdmin`).
   - Booking request submission, manager review queue, condition negotiation, final coordinator booking confirmation, and PostgreSQL `btree_gist` exclusion constraints (`confirmed_reservations`).
   - Dedicated `Events` module (`Event`, `EventReservation`, `EventSession`) with coordinator ownership authorization, Draft/Published lifecycle, multi-session scheduling bounded inside `ConfirmedReservation` event windows with PostgreSQL `ex_event_sessions_reservation_range` exclusion constraints, event banner uploads/streaming via shared `IMediaStorage` / `ImageUploadValidator` / `IMediaDeletionService`, public event catalog & monthly campus calendar (`PublicEventsCalendar`), and coordinator management UI (`EventManagementPanel`).
-  - Forward-only EF Core migrations through `20261212072815_AddEventsAndSessions` with snake_case tables, check constraints, unique indexes, GiST exclusion constraints, and foreign keys.
-  - Interactive React catalog view with building filter, venue media gallery/lightbox, structured capability panels, explainable venue finder, live availability drawer, submission modal, "My Requests" tracker, "Review Queue" dashboard, management subviews, and "Events & Calendar" portal.
+  - Dedicated `Registrations` module (`EventRegistrationQuota`, `EventRegistration`, `EventTicket`) integrated via explicit `IEventLookupService` and `IEventRegistrationQueryService` interfaces supporting `GeneralAdmission` (capped, immediate Data Protection SVG QR digital tickets via `QRCoder`), `AssignedSeating` (`AwaitingSeatSelection` capacity reservation pending Phases 8–9 2D seat selection), and `Open` admission ("No registration required"), backed by PostgreSQL row-locked quota updates, partial unique active-registration index, participant cancellation + ticket revocation, coordinator attendee rosters, and React registration/ticket views (`MyRegistrationsPanel`, `TicketQrModal`, `EventAttendeesPanel`, `AdmissionConfigFields`).
+  - Forward-only EF Core migrations through `20261212160735_AddRegistrationsAndAdmissionModes` with snake_case tables, check constraints, unique/partial-unique indexes, GiST exclusion constraints, and foreign keys.
+  - Interactive React catalog view with building filter, venue media gallery/lightbox, structured capability panels, explainable venue finder, live availability drawer, submission modal, "My Requests" tracker, "Review Queue" dashboard, management subviews, and "Events & Calendar" + "My Registrations & Tickets" portal.
 - **Known Limitations & Planned Scope**:
+  - `AssignedSeating` events reserve capacity in `AwaitingSeatSelection` state without issuing admission-valid tickets or inventing seat numbers; interactive 2D layout design (Phase 8) and concurrent seat holds/allocation (Phase 9) remain planned.
+  - QR attendance check-in/scanning (Phase 11), real-time SignalR broadcasts, and external SMTP email delivery (Phase 10) remain planned; emails are captured in the local Dev Mailbox (`/dev/mailbox`).
   - Pending booking requests do not block the availability calendar.
   - Recurring semester calendar block rules (from legacy Phase 3 wording) are not yet implemented; calendar blocks represent discrete UTC time windows.
   - Live Cloudflare R2 object storage integration has been verified by the developer with user-provided credentials; CI/automated tests continue using `ControlledS3Server` and `LocalFileMediaStorage` so no cloud credentials are needed in automation.

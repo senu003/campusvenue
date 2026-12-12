@@ -29,6 +29,12 @@ public class Event
 
     public string Status { get; set; } = EventStatus.Draft;
 
+    // Admission configuration (Phase 7)
+    public string AdmissionMode { get; set; } = EventAdmissionMode.Open;
+    public DateTime? RegistrationOpensAtUtc { get; set; }
+    public DateTime? RegistrationClosesAtUtc { get; set; }
+    public int? MaxRegistrationCapacity { get; set; }
+
     // Banner storage metadata (persisted via IMediaStorage; internal key never exposed publicly)
     public string? BannerStorageKey { get; set; }
     public string? BannerOriginalFileName { get; set; }

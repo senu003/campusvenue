@@ -280,4 +280,6 @@ Write-Host ("  Coverages/Blocks: {0} / {1}" -f @($manifest.venueCalendarCoverage
 Write-Host ("  Booking requests: {0}" -f @($manifest.bookingRequestIds).Count)
 Write-Host ("  Confirmed res.:   {0}" -f @($manifest.confirmedReservationIds).Count)
 Write-Host ("  Events/Sessions:  {0} / {1}" -f @($manifest.eventIds).Count, @($manifest.eventSessionIds).Count)
+Write-Host ("  Registrations:    {0}" -f @($manifest.eventRegistrationIds).Count)
+Write-Host ("  Digital tickets:  {0}" -f @($manifest.eventTicketIds).Count)
 exit 0
