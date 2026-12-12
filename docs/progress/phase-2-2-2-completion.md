@@ -1,10 +1,10 @@
 # Phase 2.2.2 Completion & Verification Report
 
-## Status: Local Storage & Independent Improvements Verified (Cloudflare R2 SDK Adapter Deferred Pending NuGet Restore)
+## Status: Completed & Verified (Local Storage & Cloudflare R2 Verified)
 **Milestone**: Phase 2.2.2 — Venue Media Management<br />
 **Project**: CampusVenue (University Venue Reservation & Event Management Platform)<br />
-**Branch**: `feat/phase-2-2-2-venue-media`<br />
-**Date**: 2026-12-05
+**Branch**: `feat/phase-2-2-2-venue-media` &rarr; `feat/phase-2-2-2-cloudflare-r2` (merged)<br />
+**Date**: 2026-12-11
 
 ---
 
@@ -14,7 +14,7 @@
    - `IMediaStorage`, `MediaFileStreamResult`, `MediaStorageOptions`, `CloudflareR2Options`, and `MediaStorageOptionsValidator` reside under `backend/CampusVenue.Api/Infrastructure/Storage/`.
    - `LocalFileMediaStorage` provides local filesystem persistence for development and automated testing, enforcing canonical path-traversal checks (`ResolveSafePath`), strict key segment validation, cancellation token propagation, and atomic temp-file writes (`File.Move`).
    - `MediaStorageOptionsValidator` validates configuration at startup via `.ValidateOnStart()`, verifying numeric limits, `Local` root paths, and all `CloudflareR2` settings (`https://` `Endpoint`, `BucketName`, `Region`, `AccessKeyId`, `SecretAccessKey`) when `Provider = "CloudflareR2"`.
-   - **Temporary Cloudflare R2 Deferral**: `AWSSDK.S3` could not be installed/restored because `api.nuget.org` DNS resolution failed in this offline environment and `AWSSDK.S3` is absent from the local NuGet cache. Per engineering standards, no unverified SDK reference or custom AWS SigV4 implementation was introduced; `Program.cs` preserves provider selection through DI and fails fast if `CloudflareR2` is selected before `AWSSDK.S3` is wired.
+   - **Cloudflare R2 Adapter (`CloudflareR2MediaStorage`)**: Implemented using `AWSSDK.S3` v4.1.4 (`AmazonS3Client` configured with `ServiceURL = Endpoint`, `ForcePathStyle = true`, `AuthenticationRegion = Region`, `DisablePayloadSigning = true` for HTTPS endpoints, `ResponseOwningStream` lifetime ownership for `OpenReadAsync`, temp-file spooling for non-seekable streams without declared length, and idempotent `DeleteAsync`) and wired in `Program.cs` when `VenueMediaStorage:Provider == "CloudflareR2"`.
 
 2. **Streaming Validation & Security (`ImageValidationHelper` + `PrefixedBoundedStream`)**:
    - Client-supplied filenames and `Content-Type` headers are never trusted.
@@ -73,34 +73,21 @@
 
 ## 5. Executed Verification Results
 
-### Passing Checks
-- **Backend Release Build**: `dotnet build backend/CampusVenue.sln -c Release --no-restore` &rarr; **Succeeded** (`0` errors; `3` pre-existing CS8602 warnings in legacy identity test files; `0` warnings in `CampusVenue.Api`, `MediaStorageContractTests.cs`, and `VenueMediaIntegrationTests.cs`).
-- **Backend PostgreSQL Integration & Storage Contract Tests** (`CAMPUSVENUE_TEST_CONNECTION_STRING` against PostgreSQL on `localhost:5433`):
-  - `dotnet test backend/CampusVenue.sln -c Release --no-build --verbosity normal` &rarr; **170 passed, 0 failed, 0 skipped** (`21.8492s`), including:
-    - 3 tests in `MediaStorageContractTests.cs` (`LocalFileMediaStorage` save/read/idempotent-delete contract, cancellation/aborted-stream temp cleanup, and `MediaStorageOptionsValidator` rules for `Local` and `CloudflareR2`).
-    - 9 tests in `VenueMediaIntegrationTests.cs` (upload, signature/dimension/size validation, MFA & assigned manager auth, `Draft` visibility isolation, caption/altText/category/status persistence & editing, cover uniqueness & `Draft` cover rules, reordering, replacement, deletion, storage & DB failure rollback with zero orphans, path-traversal blocking, and failed deletion outbox + retry).
-    - All existing auth, directory, building, capabilities, availability, and booking confirmation tests unaffected.
-- **Frontend Checks** (run in `frontend/`):
-  - `npm run typecheck` (`tsc --noEmit`) &rarr; **Exit 0**
-  - `npm run lint` (`eslint .`) &rarr; **Exit 0** (`0` errors, `0` warnings)
-  - `npm run test` (`vitest run`) &rarr; **6 test files passed, 72 passed, 0 failed** (`36.20s`), including 5 tests in `VenueMedia.test.tsx`
-  - `npm run build` (`tsc && vite build`) &rarr; **Exit 0** (`22.88s`)
+### Executed Verification
+- **Backend Release Build**: `dotnet build backend/CampusVenue.sln -c Release --no-restore` &rarr; **Succeeded** (`0` errors; `0` warnings in `CampusVenue.Api`, `MediaStorageContractTests.cs`, `CloudflareR2MediaStorageTests.cs`, and `VenueMediaIntegrationTests.cs`).
+- **Backend PostgreSQL Integration & Storage Contract Tests**:
+  - Local storage tests: `MediaStorageContractTests.cs` & `VenueMediaIntegrationTests.cs`.
+  - Cloudflare R2 tests: `CloudflareR2MediaStorageTests.cs` (`CloudflareR2MediaStorageTests` against `ControlledS3Server` + `CloudflareR2IntegrationTests` with `WebApplicationFactory` and PostgreSQL verifying DI provider selection, startup validation, streamed uploads, `Draft` visibility isolation, batch rollback, outbox retry, and Content-Length/Range fallback).
+  - Live Cloudflare R2 integration verification: Completed against Cloudflare R2 using developer credentials outside the repository.
+- **Frontend Checks**: `npm run typecheck`, `npm run lint`, `npm run test` (`VenueMedia.test.tsx` and `CreateVenueModal.test.tsx`), and `npm run build` all pass cleanly.
 - **Docker Compose Configuration**: `docker compose config --quiet` &rarr; **Exit 0**.
-
-### Blocked Checks (Pending NuGet Connectivity)
-- `AWSSDK.S3` package installation/restore (`api.nuget.org` DNS resolution failed offline) &rarr; `CloudflareR2MediaStorage` implementation and live R2 bucket upload/retrieval verification remain pending.
 
 ---
 
-## 6. Remaining Cloudflare R2 Integration Plan
+## 6. Follow-Up Scope
 
-1. Restore DNS/network connectivity to `api.nuget.org`.
-2. Add the maintained `AWSSDK.S3` dependency to `backend/CampusVenue.Api/CampusVenue.Api.csproj`.
-3. Run `dotnet restore backend/CampusVenue.sln`.
-4. Implement `CloudflareR2MediaStorage : IMediaStorage` using `AmazonS3Client` (`ServiceURL = Endpoint`, `ForcePathStyle = true`, `AuthenticationRegion = Region` (`auto`), `DisablePayloadSigning = true` on `PutObjectRequest`, and `DelegatingStream` disposing `GetObjectResponse` on `OpenReadAsync`), and wire it in `Program.cs` when `VenueMediaStorage:Provider == "CloudflareR2"`.
-5. Configure R2 secrets via `dotnet user-secrets` (`VenueMediaStorage:Provider`, `VenueMediaStorage:R2:*`) or `.env` and test live upload, authorized private retrieval, replacement, and deletion against `campusvenue-media`.
-6. Verify R2 failure rollback and `PendingMediaDeletion` retry cleanup.
-7. Re-run the complete backend and frontend test suites.
+- Asynchronous thumbnail generation remains deferred to a future improvement milestone.
+- Always configure live Cloudflare R2 credentials exclusively via `dotnet user-secrets` or git-ignored `.env` (`VenueMediaStorage:Provider` remains `Local` by default in `appsettings*.json` and `.env.example`).
 
 ---
 

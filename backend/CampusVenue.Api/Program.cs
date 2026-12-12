@@ -11,6 +11,7 @@ using CampusVenue.Api.Modules.Facilities.Features.Buildings;
 using CampusVenue.Api.Modules.Facilities.Features.Calendar;
 using CampusVenue.Api.Modules.Facilities.Features.Capabilities;
 using CampusVenue.Api.Modules.Facilities.Features.Media;
+using CampusVenue.Api.Modules.Facilities.Features.Recommendations;
 using CampusVenue.Api.Modules.Facilities.Features.Venues;
 using CampusVenue.Api.Modules.Facilities.Services;
 using CampusVenue.Api.Modules.Reservations.Features.BookingRequests;
@@ -255,6 +256,7 @@ builder.Services.AddScoped<MediaDeletionService>();
 builder.Services.AddHostedService<PendingMediaDeletionWorker>();
 builder.Services.AddScoped<AvailabilityService>();
 builder.Services.AddScoped<FacilitiesAuthorizationService>();
+builder.Services.AddScoped<VenueRecommendationService>();
 
 // 15. Reservations Services
 builder.Services.AddScoped<BookingConfirmationService>();
@@ -331,6 +333,7 @@ app.MapVenueCapabilitiesEndpoints();
 app.MapVenueMediaEndpoints();
 app.MapCalendarEndpoints();
 app.MapAvailabilityEndpoints();
+app.MapVenueRecommendationEndpoints();
 app.MapBookingRequestEndpoints();
 
 app.Run();

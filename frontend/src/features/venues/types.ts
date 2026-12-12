@@ -387,3 +387,101 @@ export interface AssignVenueManagerPayload {
 export interface AssignVenueManagerResponse {
   message: string;
 }
+
+export type RecommendationRejectionCategory =
+  | 'InsufficientCapacity'
+  | 'SlotUnavailable'
+  | 'BufferConflict'
+  | 'AvailabilityUnverified'
+  | 'MissingEquipment'
+  | 'InsufficientEquipmentQuantity'
+  | 'MissingAccessibilityFeature'
+  | string;
+
+export interface RequiredEquipmentItem {
+  equipmentTypeId: string;
+  minQuantity: number;
+}
+
+export interface RecommendVenuesRequest {
+  eventStartUtc: string;
+  eventEndUtc: string;
+  expectedAttendance: number;
+  setupMinutes?: number | null;
+  cleanupMinutes?: number | null;
+  requiredEquipment?: RequiredEquipmentItem[];
+  requiredAccessibilityFeatureIds?: string[];
+  preferredBuildingId?: string | null;
+  preferredVenueType?: VenueType | null;
+  includeRejected?: boolean;
+  maxResults?: number | null;
+}
+
+export interface RecommendationScoreComponentDto {
+  key: string;
+  label: string;
+  score: number;
+  maxScore: number;
+  summary: string;
+}
+
+export interface EquipmentMatchDetailDto {
+  equipmentTypeId: string;
+  name: string;
+  code: string;
+  requiredQuantity: number;
+  availableQuantity: number;
+  isSatisfied: boolean;
+}
+
+export interface AccessibilityMatchDetailDto {
+  accessibilityFeatureId: string;
+  name: string;
+  code: string;
+  isSatisfied: boolean;
+}
+
+export interface VenueRejectionReasonDto {
+  category: RecommendationRejectionCategory;
+  title: string;
+  detail: string;
+}
+
+export interface RecommendedVenueDto {
+  rank: number;
+  totalScore: number;
+  maxPossibleScore: number;
+  capacityUtilizationPercent: number;
+  venue: VenueDto;
+  availability: CheckAvailabilityResponse;
+  hasAssignedManagers: boolean;
+  canRequestBooking: boolean;
+  preferredBuildingMatched: boolean;
+  preferredVenueTypeMatched: boolean;
+  scoreBreakdown: RecommendationScoreComponentDto[];
+  equipmentMatches: EquipmentMatchDetailDto[];
+  accessibilityMatches: AccessibilityMatchDetailDto[];
+  explanations: string[];
+  warnings: string[];
+}
+
+export interface RejectedVenueDto {
+  venue: VenueDto;
+  availability: CheckAvailabilityResponse;
+  rejectionReasons: VenueRejectionReasonDto[];
+  equipmentMatches: EquipmentMatchDetailDto[];
+  accessibilityMatches: AccessibilityMatchDetailDto[];
+}
+
+export interface RecommendVenuesResponse {
+  eventStartUtc: string;
+  eventEndUtc: string;
+  expectedAttendance: number;
+  requestedSetupMinutes: number | null;
+  requestedCleanupMinutes: number | null;
+  totalEvaluatedVenues: number;
+  eligibleCount: number;
+  rejectedCount: number;
+  recommendedVenues: RecommendedVenueDto[];
+  rejectedVenues: RejectedVenueDto[];
+}

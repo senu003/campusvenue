@@ -30,6 +30,8 @@ import type {
   VenueMediaDto,
   ReorderVenueMediaPayload,
   UpdateVenueMediaMetadataPayload,
+  RecommendVenuesRequest,
+  RecommendVenuesResponse,
 } from './types';
 import { fetchAntiforgeryToken, getCachedAntiforgeryToken } from '../auth/api';
 
@@ -1226,5 +1228,18 @@ export function deleteVenueMedia(venueId: string, mediaId: string): Promise<void
     method: 'DELETE',
     forbiddenMessage: 'You are not authorized to delete photographs for this venue.',
     fallbackError: 'Failed to delete photograph',
+  });
+}
+
+// ============================================================================
+// Phase 5: Explainable Venue Recommendations
+// ============================================================================
+
+export function recommendVenues(request: RecommendVenuesRequest): Promise<RecommendVenuesResponse> {
+  return requestJson<RecommendVenuesResponse>('/api/venues/recommendations', {
+    method: 'POST',
+    body: request,
+    forbiddenMessage: 'You are not authorized to run venue recommendations.',
+    fallbackError: 'Failed to evaluate venue recommendations',
   });
 }

@@ -22,10 +22,10 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
 | **Phase 1C.3** | **Booking Confirmation & PostgreSQL Overlap Constraints** | **Completed & Verified** | Coordinator approval conditions acceptance, PostgreSQL btree_gist exclusion constraints for zero double-booking |
 | **Phase 2.1** | **Building Directory and Venue Assignment** | **Completed & Verified** | Building entity with unique code, nullable building reference on Venue, backward-compatible migration, admin UI for building CRUD & assignment, catalog building filter & badges |
 | **Phase 2.2.1** | **Structured Venue Capabilities (Equipment & Accessibility)** | **Completed & Verified** | Normalized `EquipmentType`, `VenueEquipment`, `AccessibilityFeature`, `VenueAccessibilityFeature` entities, `FacilitiesAuthorizationService`, catalog & idempotent capability endpoints, `VenueCapabilitiesPanel` & `VenueCapabilitiesEditor` |
-| **Phase 2.2.2** | **Venue Media Management** | **Local Storage Verified (R2 Deferred Pending NuGet)** | `VenueMedia` & `PendingMediaDeletion` entities, `IMediaStorage` / `LocalFileMediaStorage`, streaming signature & dimension validation, captions/alt text/categories/draft-published visibility, deletion retry worker, Docker named volume, `VenueMediaGallery`, `VenueMediaUploader`, `VenueMediaManager` (`CloudflareR2MediaStorage` deferred pending `AWSSDK.S3` restore) |
-| **Phase 3** | **Availability Calendar & Constraints** | *Planned* | Timetable blockouts, setup/teardown buffers, maintenance windows, interval math |
-| **Phase 4** | Coordinator Space Requests & Approvals | *Planned* | Reservation workflows, approval state machine, notifications, conflict prevention |
-| **Phase 5** | Explainable Hall Recommendations | *Planned* | Rule-based recommendation engine, score explanations, capacity fit, equipment match |
+| **Phase 2.2.2** | **Venue Media Management** | **Completed & Verified** | `VenueMedia` & `PendingMediaDeletion` entities, `IMediaStorage` / `LocalFileMediaStorage` / `CloudflareR2MediaStorage` (`AWSSDK.S3`), streaming signature & dimension validation, captions/alt text/categories/draft-published visibility, deletion retry worker, Docker named volume, `VenueMediaGallery`, `VenueMediaUploader`, `VenueMediaManager`, live R2 verification |
+| **Phase 3** | **Availability Calendar & Constraints** | **Core Delivered via Phase 1C.1 & 1C.3 (Recurring Rules Deferred)** | Timetable blockouts, setup/teardown buffers, maintenance windows, and `[Start - Setup, End + Cleanup)` interval math delivered & verified in Phase 1C.1 & 1C.3; recurring semester block rules remain unimplemented |
+| **Phase 4** | **Coordinator Space Requests & Approvals** | **Delivered via Phase 1C.2 & 1C.3 (Live Push/SMTP in Phase 10)** | Booking request workflow, approval state machine, segregation of duties, transactional `BookingNotification` outbox (`DevMailboxService`), and GiST overlap prevention delivered & verified in Phase 1C.2 & 1C.3; SignalR & external SMTP remain planned for Phase 10 |
+| **Phase 5** | **Explainable Venue Recommendations** | **Completed & Verified** | Deterministic rule-based filtering & 100-point ranking engine (`POST /api/venues/recommendations`), reusing `AvailabilityService` and `FacilitiesAuthorizationService`, capacity/equipment/accessibility matching, explainable score breakdowns & rejection reasons, and React `VenueRecommendationsPanel` |
 | **Phase 6** | Event Creation & Publication | *Planned* | Event lifecycle, multi-session management, public calendar, banners, draft/publish states |
 | **Phase 7** | Participant Registration & Admission Modes | *Planned* | Assigned seating vs General Admission vs No Registration, participant tickets, QR codes |
 | **Phase 8** | Interactive 2D Hall Layout Editor | *Planned* | Canvas/SVG layout builder, seat tiers, sections, rows, layout versioning |
@@ -274,7 +274,7 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
     - 7 dedicated frontend component tests in `VenuesScreen.test.tsx` (62 total frontend tests passing).
     - Scope strictly limited to buildings and venue assignment; equipment, accessibility tags, and photo galleries deferred to subsequent Phase 2 slices.
 
-#### Phase 2.2.1: Structured Venue Capabilities — Equipment and Accessibility (Implemented — Pending PG Integration Test Execution)
+#### Phase 2.2.1: Structured Venue Capabilities — Equipment and Accessibility (Completed & Verified)
 - **Business Objective**: Model reusable equipment and accessibility catalogs and structured per-venue assignments (with positive equipment quantities and active/inactive catalog lifecycle) using normalized relational tables, centralized Facilities authorization, atomic idempotent replacement APIs, and modular React capability components.
 - **Vertical Slice Scope**:
   - **Backend**:
@@ -291,22 +291,52 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
     - Added 8 PostgreSQL integration tests in `VenueCapabilitiesIntegrationTests.cs` (executed and verified in the full 165-test PostgreSQL suite).
     - Added 5 Vitest component tests in `VenueCapabilities.test.tsx` (67 total frontend tests passing at completion, along with `typecheck`, `lint`, and production `build`).
 
-#### Phase 2.2.2: Venue Media Management (Local Storage Verified — Cloudflare R2 Deferred Pending NuGet Restore)
-- **Business Objective**: Provide secure, production-oriented venue photograph management backed by a provider-agnostic storage abstraction, relational PostgreSQL metadata persistence (captions, alt text, categories, draft/published status), streaming signature & dimension validation, durable deletion retry tracking, Docker volume persistence, and accessible gallery/upload/management React components.
+#### Phase 2.2.2: Venue Media Management (Completed & Verified)
+- **Business Objective**: Provide secure, production-oriented venue photograph management backed by a provider-agnostic storage abstraction (`LocalFileMediaStorage` and `CloudflareR2MediaStorage`), relational PostgreSQL metadata persistence (captions, alt text, categories, draft/published status), streaming signature & dimension validation, durable deletion retry tracking, Docker volume persistence, and accessible gallery/upload/management React components.
 - **Vertical Slice Scope**:
   - **Backend**:
-    - `IMediaStorage` abstraction, `MediaStorageOptions` + `MediaStorageOptionsValidator` (startup validation for both `Local` and `CloudflareR2` settings), and `LocalFileMediaStorage` (`Infrastructure/Storage/`). `CloudflareR2MediaStorage` is deferred until `api.nuget.org` connectivity allows installing and restoring `AWSSDK.S3`.
+    - `IMediaStorage` abstraction, `MediaStorageOptions` + `MediaStorageOptionsValidator` (startup validation for both `Local` and `CloudflareR2` settings), `LocalFileMediaStorage`, and `CloudflareR2MediaStorage` via `AWSSDK.S3` 4.1.4 (`Infrastructure/Storage/`).
     - `VenueMedia` and `PendingMediaDeletion` domain entities (`Modules/Facilities/Domain/`) with forward-only EF Core migrations `20261203135526_AddVenueMedia` and `20261205164302_AddVenueMediaMetadataAndDeletionQueue`.
     - `ImageValidationHelper` using `PrefixedBoundedStream` to inspect JPEG, PNG, and WebP magic-byte signatures and dimensions from stream prefixes without buffering full-file payloads in memory.
     - `MediaDeletionService` and `PendingMediaDeletionWorker` providing durable deletion retry outbox tracking and admin retry endpoints (`/api/media/pending-deletions`).
     - `VenueMediaEndpoints` supporting upload, list, authorized content streaming (`Draft` isolated to venue managers), metadata editing (`PUT .../metadata`), cover selection, two-phase reordering, replacement, and deletion.
   - **Infrastructure & Frontend**:
     - Named Docker volume `campusvenue_media` in `docker-compose.yml` + `/app/storage/venue-media` ownership in `Dockerfile.api`.
-    - Reusable `VenueMediaGallery.tsx`, `VenueMediaUploader.tsx`, and `VenueMediaManager.tsx` with caption, alt text, category, and `Draft`/`Published` controls integrated into `VenuesScreen.tsx`.
+    - Reusable `VenueMediaGallery.tsx`, `VenueMediaUploader.tsx`, and `VenueMediaManager.tsx` with caption, alt text, category, and `Draft`/`Published` controls integrated into `VenuesScreen.tsx` alongside `CreateVenueModal.tsx`.
   - **Tests & Verification**:
-    - 9 PostgreSQL integration tests in `VenueMediaIntegrationTests.cs` and 3 storage contract/validator tests in `MediaStorageContractTests.cs` (170 total backend tests passing).
-    - 5 Vitest component tests in `VenueMedia.test.tsx` (72 total frontend tests passing, along with clean `typecheck`, `lint`, production `build`, and `docker compose config --quiet`).
+    - Verified in `VenueMediaIntegrationTests.cs`, `MediaStorageContractTests.cs`, and `CloudflareR2MediaStorageTests.cs` (both `ControlledS3Server` contract tests and `WebApplicationFactory` + PostgreSQL integration tests), plus live Cloudflare R2 integration verification.
+    - Frontend component tests in `VenueMedia.test.tsx` and `CreateVenueModal.test.tsx` alongside clean `typecheck`, `lint`, `build`, and `docker compose config --quiet`.
+    - *Deferred Follow-up*: Server-side asynchronous thumbnail generation remains deferred.
 
 ---
 
-*(Phases 3 through 13 continue as previously defined in the master roadmap).*
+### Legacy Phases 3 & 4 Reconciliation Against Completed Phase 1C Slices
+
+- **Legacy Phase 3 (Availability Calendar & Constraints) vs. Phase 1C.1 & Phase 1C.3**:
+  - **Delivered & Verified**: Discrete timetable blockouts (`VenueCalendarBlock`: `Class`, `Exam`, `Maintenance`, `ExternalBooking`, `Other`), authoritative calendar coverage verification (`VenueCalendarCoverage`), setup/teardown buffer interval math (`[Start - Setup, End + Cleanup]`), UTC+05:30 operating hours validation, minimum notice & max duration enforcement, and confirmed reservation conflict detection (`AvailabilityService` + `ConfirmedReservation`).
+  - **Not Implemented (Deferred)**: Recurring semester block rules (no recurrence pattern schema or expansion rules exist; calendar blocks are explicit `[StartUtc, EndUtc]` windows).
+- **Legacy Phase 4 (Coordinator Space Requests & Approvals) vs. Phase 1C.2 & Phase 1C.3**:
+  - **Delivered & Verified**: Coordinator booking request submission with server-side availability recheck (`POST /api/venues/{venueId}/booking-requests`), manager review queue (`GET /api/booking-requests/review-queue`), state machine (`PendingReview`, `ApprovedWithConditions`, `AwaitingConfirmation`, `Confirmed`, `Rejected`, `Cancelled`), condition negotiation, segregation of duties (`requesterId != reviewerId`), idempotency keys, orphan venue protection, transactional `BookingNotification` outbox + `DevMailboxService`, and PostgreSQL `btree_gist` exclusion constraints (`ex_confirmed_reservations_venue_occupied_range`).
+  - **Planned in Phase 10**: Real-time SignalR push notifications and external production SMTP relay.
+
+---
+
+### Phase 5 — Explainable Venue Recommendations (Completed & Verified)
+- **Business Objective**: Enable coordinators and university staff to discover and compare active campus venues for an event using a deterministic, rule-based filtering and ranking engine that reuses verified temporal availability and structured venue capabilities, providing transparent score breakdowns and explicit rejection explanations without AI booking decisions, invented geographic proximity, or speculative database tables.
+- **Vertical Slice Scope**:
+  - **Backend**:
+    - New vertical slice under `Modules/Facilities/Features/Recommendations/`: `VenueRecommendationContracts.cs`, `VenueRecommendationScorer.cs`, `VenueRecommendationService.cs`, and `VenueRecommendationEndpoints.cs`, wired in `Program.cs`.
+    - Endpoint `POST /api/venues/recommendations` protected with `.RequireAuthorization()`, reusing `AvailabilityService` (sequential evaluation across active venues with zero duplicated interval math) and `FacilitiesAuthorizationService` (hiding `Draft` media from non-managers and excluding inactive venues).
+    - Hard eligibility filters: active status, capacity fit (`Capacity >= ExpectedAttendance`), verified availability (`AvailabilityStatus.Available`), required equipment quantities (`EquipmentType.IsActive` & `Quantity >= MinQuantity`), and required accessibility features (`AccessibilityFeature.IsActive`).
+    - Deterministic 100-point scoring rubric across 5 components (`Capacity Fit` 40 pts, `Equipment Match` 25 pts, `Accessibility Fit` 15 pts, `Schedule & Buffer Fit` 10 pts, `Readiness & Preferences` 10 pts for assigned managers, streamlined approval, and optional exact `PreferredBuildingId` / `PreferredVenueType` match) with deterministic multi-level tie-breaking and structured `RejectionReasons` (`InsufficientCapacity`, `SlotUnavailable`, `BufferConflict`, `AvailabilityUnverified`, `MissingEquipment`, `InsufficientEquipmentQuantity`, `MissingAccessibilityFeature`).
+    - Zero new database tables or EF Core migrations required.
+  - **Frontend**:
+    - Extended `frontend/src/features/venues/types.ts` and `api.ts` with typed recommendation contracts and `recommendVenues`.
+    - Added `VenueRecommendationsPanel.tsx` and integrated the `Find Best Venue` tab into `VenuesScreen.tsx`, including event requirement inputs, optional buffer overrides, equipment quantity & accessibility requirement pickers, non-geographic building/type preferences, loading/empty/error states with retry, visual score breakdowns, excluded venue reasons, and 1-click handoff into the existing booking request submission modal.
+  - **Tests & Verification**:
+    - Pure unit tests in `VenueRecommendationScorerTests.cs` + PostgreSQL integration and authorization tests in `VenueRecommendationIntegrationTests.cs`.
+    - Frontend component tests in `VenueRecommendations.test.tsx` + full Release build, typecheck, ESLint, Vitest, and production Vite bundle verification.
+
+---
+
+*(Phases 6 through 13 continue as defined in the master roadmap).*
