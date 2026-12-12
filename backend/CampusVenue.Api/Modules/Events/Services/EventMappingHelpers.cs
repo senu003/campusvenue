@@ -1,5 +1,6 @@
 using CampusVenue.Api.Modules.Events.Domain;
 using CampusVenue.Api.Modules.Events.Features.Management;
+using CampusVenue.Api.Modules.Registrations.Services;
 using CampusVenue.Api.Modules.Reservations.Services;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,8 +19,10 @@ internal static class EventMappingHelpers
 
     public static ManagedEventDto MapToManagedDto(
         Event entity,
-        IReadOnlyDictionary<Guid, ConfirmedReservationDescriptor> reservationLookup)
+        IReadOnlyDictionary<Guid, ConfirmedReservationDescriptor> reservationLookup,
+        EventRegistrationCounts? counts = null)
     {
+        var effectiveCounts = counts ?? EventRegistrationCounts.Empty;
         var orderedSessions = entity.Sessions
             .OrderBy(s => s.StartUtc)
             .ThenBy(s => s.EndUtc)
@@ -79,6 +82,24 @@ internal static class EventMappingHelpers
 
         var banner = MapBannerDto(entity);
 
+        var sessionCapacities = orderedSessions
+            .Where(s => s.VenueCapacity > 0)
+            .Select(s => s.VenueCapacity)
+            .ToList();
+        var reservationCapacities = linkedReservations
+            .Where(r => r.VenueCapacity > 0)
+            .Select(r => r.VenueCapacity)
+            .ToList();
+        var availableVenueCapacity = sessionCapacities.Count > 0
+            ? sessionCapacities.Min()
+            : reservationCapacities.Count > 0
+                ? reservationCapacities.Min()
+                : 0;
+
+        int? remainingCapacity = entity.MaxRegistrationCapacity.HasValue
+            ? Math.Max(0, entity.MaxRegistrationCapacity.Value - effectiveCounts.ActiveCount)
+            : null;
+
         return new ManagedEventDto(
             entity.Id,
             entity.Title,
@@ -86,6 +107,16 @@ internal static class EventMappingHelpers
             entity.Category,
             entity.OrganizingUnit,
             entity.Status,
+            entity.AdmissionMode,
+            entity.RegistrationOpensAtUtc,
+            entity.RegistrationClosesAtUtc,
+            entity.MaxRegistrationCapacity,
+            availableVenueCapacity,
+            effectiveCounts.ActiveCount,
+            effectiveCounts.ConfirmedCount,
+            effectiveCounts.AwaitingSeatSelectionCount,
+            effectiveCounts.CancelledCount,
+            remainingCapacity,
             entity.CoordinatorId,
             entity.Coordinator?.Email ?? string.Empty,
             banner != null,

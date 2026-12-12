@@ -53,6 +53,16 @@ public record ManagedEventDto(
     string Category,
     string? OrganizingUnit,
     string Status,
+    string AdmissionMode,
+    DateTime? RegistrationOpensAtUtc,
+    DateTime? RegistrationClosesAtUtc,
+    int? MaxRegistrationCapacity,
+    int AvailableVenueCapacity,
+    int ActiveRegistrationCount,
+    int ConfirmedRegistrationCount,
+    int AwaitingSeatSelectionCount,
+    int CancelledRegistrationCount,
+    int? RemainingCapacity,
     Guid CoordinatorId,
     string CoordinatorEmail,
     bool HasBanner,
@@ -102,12 +112,20 @@ public record CreateEventRequest(
     string? Description,
     string? Category,
     string? OrganizingUnit,
-    IReadOnlyList<CreateEventSessionInput>? Sessions = null
+    IReadOnlyList<CreateEventSessionInput>? Sessions = null,
+    string? AdmissionMode = null,
+    DateTime? RegistrationOpensAtUtc = null,
+    DateTime? RegistrationClosesAtUtc = null,
+    int? MaxRegistrationCapacity = null
 );
 
 public record UpdateEventRequest(
     string Title,
     string? Description,
     string? Category,
-    string? OrganizingUnit
+    string? OrganizingUnit,
+    string? AdmissionMode = null,
+    DateTime? RegistrationOpensAtUtc = null,
+    DateTime? RegistrationClosesAtUtc = null,
+    int? MaxRegistrationCapacity = null
 );

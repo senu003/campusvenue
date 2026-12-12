@@ -282,6 +282,7 @@ const CampusVenueContent: React.FC = () => {
     { name: 'Facilities & Spaces', phase: 'Phase 2', icon: Building2, desc: 'Auditoriums, seminar halls, capacities, AV equipment.' },
     { name: 'Reservations', phase: 'Phases 3-4', icon: Calendar, desc: 'Timetable conflict detection, setup/cleanup buffers, approvals.' },
     { name: 'Events & Sessions', phase: 'Phase 6', icon: Layers, desc: 'Multi-session academic and cultural event publishing.' },
+    { name: 'Registrations & Tickets', phase: 'Phase 7', icon: Layers, desc: 'Admission modes, transactional capacity locks, digital QR passes.' },
     { name: '2D Seating & Holds', phase: 'Phases 8-9', icon: Layers, desc: 'Interactive vector layouts, ACID concurrent-safe seat locks.' },
   ];
 
@@ -458,6 +459,10 @@ const CampusVenueContent: React.FC = () => {
             <EventsScreen
               preselectedReservationId={preselectedEventReservationId}
               onClearPreselectedReservation={() => setPreselectedEventReservationId(null)}
+              onNavigateToLogin={() => {
+                setActiveTab('auth');
+                setAuthSubView('login');
+              }}
             />
           </section>
         ) : activeTab === 'users' ? (

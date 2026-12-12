@@ -3,15 +3,23 @@ import type {
   AddEventSessionPayload,
   CreateEventPayload,
   EligibleReservationDto,
+  EventAttendeesResponse,
   EventBannerDto,
+  EventRegistrationAvailabilityDto,
+  EventRegistrationSummaryDto,
   EventStatus,
   ListPublicEventsQuery,
   ManagedEventDto,
+  MyRegistrationDto,
   PagedPublicEventsResponse,
   PublicCalendarQuery,
   PublicCalendarResponse,
   PublicEventDetailDto,
   PublicEventFiltersResponse,
+  RegistrationDetailDto,
+  RegistrationStatus,
+  TicketDetailDto,
+  TicketSummaryDto,
   UpdateEventBannerMetadataPayload,
   UpdateEventPayload,
   UpdateEventSessionPayload,
@@ -395,4 +403,88 @@ export function deleteEventBanner(eventId: string): Promise<void> {
     forbiddenMessage: 'You are not authorized to delete the banner for this event.',
     fallbackError: 'Failed to delete event banner',
   });
+}
+
+// ============================================================================
+// Participant Registration, Digital Tickets & Coordinator Attendees API
+// ============================================================================
+
+export function fetchEventRegistrationAvailability(
+  eventId: string
+): Promise<EventRegistrationAvailabilityDto> {
+  return requestEventJson<EventRegistrationAvailabilityDto>(
+    `/api/events/${eventId}/registration-availability`,
+    {
+      forbiddenMessage: 'You are not authorized to view registration availability for this draft event.',
+      fallbackError: 'Failed to load event registration availability',
+    }
+  );
+}
+
+export function registerForEvent(eventId: string): Promise<RegistrationDetailDto> {
+  return requestEventJson<RegistrationDetailDto>(`/api/events/${eventId}/registrations`, {
+    method: 'POST',
+    forbiddenMessage: 'You are not authorized to register for this event.',
+    fallbackError: 'Failed to complete event registration',
+  });
+}
+
+export function cancelRegistration(registrationId: string): Promise<RegistrationDetailDto> {
+  return requestEventJson<RegistrationDetailDto>(`/api/registrations/${registrationId}/cancel`, {
+    method: 'POST',
+    forbiddenMessage: 'You are not authorized to cancel this registration.',
+    fallbackError: 'Failed to cancel registration',
+  });
+}
+
+export function fetchMyRegistrations(status?: RegistrationStatus): Promise<MyRegistrationDto[]> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  return requestEventJson<MyRegistrationDto[]>(`/api/registrations/my${qs}`, {
+    fallbackError: 'Failed to load your registrations',
+  });
+}
+
+export function fetchMyTickets(): Promise<TicketSummaryDto[]> {
+  return requestEventJson<TicketSummaryDto[]>('/api/tickets/my', {
+    fallbackError: 'Failed to load your digital tickets',
+  });
+}
+
+export function fetchTicketDetail(ticketReference: string): Promise<TicketDetailDto> {
+  return requestEventJson<TicketDetailDto>(`/api/tickets/${encodeURIComponent(ticketReference)}`, {
+    forbiddenMessage: 'Only the ticket owner can access this digital ticket.',
+    fallbackError: 'Failed to load digital ticket',
+  });
+}
+
+export function fetchEventRegistrationSummary(eventId: string): Promise<EventRegistrationSummaryDto> {
+  return requestEventJson<EventRegistrationSummaryDto>(`/api/events/${eventId}/registrations/summary`, {
+    forbiddenMessage: 'Only the owning coordinator or MFA-verified administrator can view registration summaries.',
+    fallbackError: 'Failed to load registration summary',
+  });
+}
+
+export function fetchEventAttendees(
+  eventId: string,
+  options?: {
+    status?: RegistrationStatus;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }
+): Promise<EventAttendeesResponse> {
+  const params = new URLSearchParams();
+  if (options?.status) params.set('status', options.status);
+  if (options?.search?.trim()) params.set('search', options.search.trim());
+  if (options?.page && options.page > 0) params.set('page', String(options.page));
+  if (options?.pageSize && options.pageSize > 0) params.set('pageSize', String(options.pageSize));
+  const qs = params.toString();
+
+  return requestEventJson<EventAttendeesResponse>(
+    qs ? `/api/events/${eventId}/registrations?${qs}` : `/api/events/${eventId}/registrations`,
+    {
+      forbiddenMessage: 'Only the owning coordinator or MFA-verified administrator can view the attendee list.',
+      fallbackError: 'Failed to load event attendees',
+    }
+  );
 }

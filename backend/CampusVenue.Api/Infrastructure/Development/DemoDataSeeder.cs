@@ -9,6 +9,9 @@ using CampusVenue.Api.Modules.Facilities.Domain;
 using CampusVenue.Api.Modules.Facilities.Features.Availability;
 using CampusVenue.Api.Modules.Identity.Domain;
 using CampusVenue.Api.Modules.Identity.Services;
+using CampusVenue.Api.Modules.Registrations.Domain;
+using CampusVenue.Api.Modules.Registrations.Features.Cancel;
+using CampusVenue.Api.Modules.Registrations.Features.Register;
 using CampusVenue.Api.Modules.Reservations.Domain;
 using CampusVenue.Api.Modules.Reservations.Features.BookingRequests;
 using Microsoft.AspNetCore.Identity;
@@ -121,6 +124,8 @@ internal static class DemoDataSeeder
         var confirmationService = sp.GetRequiredService<BookingConfirmationService>();
         var eventManagementService = sp.GetRequiredService<EventManagementService>();
         var eventSessionService = sp.GetRequiredService<EventSessionService>();
+        var registerForEventService = sp.GetRequiredService<RegisterForEventService>();
+        var cancelRegistrationService = sp.GetRequiredService<CancelRegistrationService>();
         var mediaStorage = sp.GetRequiredService<IMediaStorage>();
 
         // 1. Provision Identity accounts using UserManager & OperatorRoleProvisioner
@@ -186,8 +191,8 @@ internal static class DemoDataSeeder
             manifest,
             cancellationToken);
 
-        // 10. Phase 6 Events, EventReservations, EventSessions & Banners
-        await EnsureEventsAsync(
+        // 10. Phase 6 & Phase 7 Events, Admission Modes, Registrations & Digital Tickets
+        var seededEvents = await EnsureEventsAsync(
             dbContext,
             claimsFactory,
             eventManagementService,
@@ -199,17 +204,29 @@ internal static class DemoDataSeeder
             manifest,
             cancellationToken);
 
+        await EnsureRegistrationsAndTicketsAsync(
+            dbContext,
+            claimsFactory,
+            registerForEventService,
+            cancelRegistrationService,
+            seededEvents,
+            usersByEmail,
+            manifest,
+            cancellationToken);
+
         await manifest.SaveAsync(manifestPath, cancellationToken);
 
         logger.LogInformation(
-            "Demo dataset seeded idempotently into '{Database}': {Users} users, {Buildings} buildings, {Venues} venues, {Bookings} booking requests, {Reservations} confirmed reservations, {Events} events.",
+            "Demo dataset seeded idempotently into '{Database}': {Users} users, {Buildings} buildings, {Venues} venues, {Bookings} booking requests, {Reservations} confirmed reservations, {Events} events, {Registrations} registrations, {Tickets} tickets.",
             DemoDatabaseGuard.RequiredDatabaseName,
             manifest.UserIds.Count,
             manifest.BuildingIds.Count,
             manifest.VenueIds.Count,
             manifest.BookingRequestIds.Count,
             manifest.ConfirmedReservationIds.Count,
-            manifest.EventIds.Count);
+            manifest.EventIds.Count,
+            manifest.EventRegistrationIds.Count,
+            manifest.EventTicketIds.Count);
 
         return 0;
     }
@@ -239,7 +256,7 @@ internal static class DemoDataSeeder
             .Where(v => venueCodes.Contains(v.Code))
             .CountAsync(cancellationToken);
 
-        var bookingKeys = Enumerable.Range(1, 17).Select(i => $"demo-seed-br-{i:00}").ToList();
+        var bookingKeys = Enumerable.Range(1, 18).Select(i => $"demo-seed-br-{i:00}").ToList();
         var existingBookings = await dbContext.VenueBookingRequests
             .AsNoTracking()
             .Where(r => r.IdempotencyKey != null && bookingKeys.Contains(r.IdempotencyKey))
@@ -250,7 +267,8 @@ internal static class DemoDataSeeder
         Console.WriteLine($"[DRY RUN] Demo accounts: {existingUsers}/{AccountSpecs.Count} already present, {AccountSpecs.Count - existingUsers} would be created.");
         Console.WriteLine($"[DRY RUN] Demo buildings: {existingBuildings}/4 already present, {4 - existingBuildings} would be created.");
         Console.WriteLine($"[DRY RUN] Demo venues: {existingVenues}/7 already present, {7 - existingVenues} would be created.");
-        Console.WriteLine($"[DRY RUN] Demo booking requests: {existingBookings}/17 already present, {17 - existingBookings} would be created.");
+        Console.WriteLine($"[DRY RUN] Demo booking requests: {existingBookings}/18 already present, {18 - existingBookings} would be created.");
+        Console.WriteLine($"[DRY RUN] Tracked demo events/registrations/tickets: {manifest?.EventIds.Count ?? 0} / {manifest?.EventRegistrationIds.Count ?? 0} / {manifest?.EventTicketIds.Count ?? 0}");
         Console.WriteLine("[DRY RUN] No database or storage changes were made.");
     }
 
@@ -1165,7 +1183,7 @@ internal static class DemoDataSeeder
     {
         var specs = new List<BookingSeedSpec>
         {
-            // 10 Confirmed reservations (6 will back Events, 4 remain unlinked for coordinator testing)
+            // 11 Confirmed reservations (7 back Events 1-6, 4 remain unlinked for coordinator testing)
             new("demo-seed-br-01", "SEN-AUD-01", "coordinator.tech@demo.campus.internal", "facility.central@demo.campus.internal",
                 "Annual Engineering & AI Symposium 2026 - Main Hall",
                 "Full-day main auditorium booking for keynote and industry panel sessions.", 380,
@@ -1245,6 +1263,14 @@ internal static class DemoDataSeeder
                 FromSlt(baseSltDate.AddDays(18), new TimeOnly(14, 0)),
                 BookingRequestStatus.Confirmed,
                 ReviewNotes: "Approved."),
+
+            new("demo-seed-br-18", "ENG-LT-A", "coordinator.tech@demo.campus.internal", "facility.central@demo.campus.internal",
+                "University AI Ethics & Policy Forum",
+                "Confirmed morning lecture theater reservation for open registration forum.", 120,
+                FromSlt(baseSltDate.AddDays(13), new TimeOnly(9, 0)),
+                FromSlt(baseSltDate.AddDays(13), new TimeOnly(12, 0)),
+                BookingRequestStatus.Confirmed,
+                ReviewNotes: "Approved with lectern microphone and livestream recording feed."),
 
             // 1 AwaitingConfirmation (ready for requester.student to confirm in My Requests)
             new("demo-seed-br-11", "ENG-LAB-202", "requester.student@demo.campus.internal", "facility.central@demo.campus.internal",
@@ -1501,7 +1527,7 @@ internal static class DemoDataSeeder
         return list;
     }
 
-    private static async Task EnsureEventsAsync(
+    private static async Task<Dictionary<string, Guid>> EnsureEventsAsync(
         CampusVenueDbContext dbContext,
         IUserClaimsPrincipalFactory<ApplicationUser> claimsFactory,
         EventManagementService eventManagementService,
@@ -1519,8 +1545,10 @@ internal static class DemoDataSeeder
             principals[email] = await claimsFactory.CreateAsync(usersByEmail[email]);
         }
 
-        // Event 1: Published, Multi-Reservation (2 venues / 2 days), 3 Sessions, Banner
-        await EnsureSingleEventAsync(
+        var eventIdsByKey = new Dictionary<string, Guid>(StringComparer.Ordinal);
+
+        // Event 1: Published, Multi-Reservation (2 venues / 2 days), 3 Sessions, Banner, GeneralAdmission (cap 45 <= 60 ENG-LAB-202 cap)
+        eventIdsByKey["symposium"] = await EnsureSingleEventAsync(
             dbContext,
             eventManagementService,
             eventSessionService,
@@ -1531,6 +1559,8 @@ internal static class DemoDataSeeder
             description: "Two-day university flagship symposium spanning keynote addresses in Senate Main Auditorium and hands-on robotics workshops in the Engineering Complex.",
             category: EventCategory.Conference,
             organizingUnit: "Faculty of Engineering & IEEE Student Branch",
+            admissionMode: EventAdmissionMode.GeneralAdmission,
+            maxRegistrationCapacity: 45,
             publish: true,
             initialSessions:
             [
@@ -1560,8 +1590,8 @@ internal static class DemoDataSeeder
             manifest: manifest,
             cancellationToken: cancellationToken);
 
-        // Event 2: Published, Multi-Session, Banner (Coordinator 2)
-        await EnsureSingleEventAsync(
+        // Event 2: Published, Multi-Session, Banner, AssignedSeating (cap 180 <= 240 INNOV-MPH-01 cap)
+        eventIdsByKey["cultural"] = await EnsureSingleEventAsync(
             dbContext,
             eventManagementService,
             eventSessionService,
@@ -1572,6 +1602,8 @@ internal static class DemoDataSeeder
             description: "Celebrating student musicians, classical ensembles, and contemporary bands at the Student Innovation Multipurpose Hall.",
             category: EventCategory.Cultural,
             organizingUnit: "Cultural Council & Fine Arts Society",
+            admissionMode: EventAdmissionMode.AssignedSeating,
+            maxRegistrationCapacity: 180,
             publish: true,
             initialSessions:
             [
@@ -1593,8 +1625,8 @@ internal static class DemoDataSeeder
             manifest: manifest,
             cancellationToken: cancellationToken);
 
-        // Event 3: Published, Single Session, No Banner
-        await EnsureSingleEventAsync(
+        // Event 3: Published, Single Session, No Banner, Open Admission (no registration required)
+        eventIdsByKey["bootcamp"] = await EnsureSingleEventAsync(
             dbContext,
             eventManagementService,
             eventSessionService,
@@ -1605,6 +1637,8 @@ internal static class DemoDataSeeder
             description: "Intensive half-day seminar helping postgraduate and honors students structure peer-reviewed manuscripts.",
             category: EventCategory.Workshop,
             organizingUnit: "Postgraduate Research Directorate",
+            admissionMode: EventAdmissionMode.Open,
+            maxRegistrationCapacity: null,
             publish: true,
             initialSessions:
             [
@@ -1620,8 +1654,8 @@ internal static class DemoDataSeeder
             manifest: manifest,
             cancellationToken: cancellationToken);
 
-        // Event 4: Draft, Multi-Session, Banner (Coordinator 1)
-        await EnsureSingleEventAsync(
+        // Event 4: Draft, Multi-Session, Banner, GeneralAdmission (Coordinator 1)
+        eventIdsByKey["hackathon-draft"] = await EnsureSingleEventAsync(
             dbContext,
             eventManagementService,
             eventSessionService,
@@ -1632,6 +1666,8 @@ internal static class DemoDataSeeder
             description: "Draft event preparing team formation and mentor clinics prior to public announcement.",
             category: EventCategory.StudentClub,
             organizingUnit: "ACM & FOSS Student Chapter",
+            admissionMode: EventAdmissionMode.GeneralAdmission,
+            maxRegistrationCapacity: 150,
             publish: false,
             initialSessions:
             [
@@ -1653,8 +1689,8 @@ internal static class DemoDataSeeder
             manifest: manifest,
             cancellationToken: cancellationToken);
 
-        // Event 5: Draft, Single Session, No Banner (Coordinator 2)
-        await EnsureSingleEventAsync(
+        // Event 5: Draft, Single Session, No Banner, AssignedSeating (Coordinator 2)
+        eventIdsByKey["debate-draft"] = await EnsureSingleEventAsync(
             dbContext,
             eventManagementService,
             eventSessionService,
@@ -1665,6 +1701,8 @@ internal static class DemoDataSeeder
             description: "Draft invitational tournament schedule awaiting final adjudication panel confirmation.",
             category: EventCategory.Academic,
             organizingUnit: "University Debating Society",
+            admissionMode: EventAdmissionMode.AssignedSeating,
+            maxRegistrationCapacity: 100,
             publish: false,
             initialSessions:
             [
@@ -1679,9 +1717,57 @@ internal static class DemoDataSeeder
             bannerSpec: null,
             manifest: manifest,
             cancellationToken: cancellationToken);
+
+        // Event 6: Published, Single Session, GeneralAdmission (cap 120 <= 180 ENG-LT-A cap) — open for live registration tests
+        eventIdsByKey["ethics-forum"] = await EnsureSingleEventAsync(
+            dbContext,
+            eventManagementService,
+            eventSessionService,
+            mediaStorage,
+            principals["coordinator.tech@demo.campus.internal"],
+            primaryReservationId: bookings["demo-seed-br-18"].ConfirmedReservation!.Id,
+            title: "University AI Ethics & Policy Forum",
+            description: "Cross-faculty policy roundtable examining academic integrity, data governance, and responsible campus automation.",
+            category: EventCategory.Seminar,
+            organizingUnit: "Center for Responsible Computing & Law",
+            admissionMode: EventAdmissionMode.GeneralAdmission,
+            maxRegistrationCapacity: 120,
+            publish: true,
+            initialSessions:
+            [
+                new CreateEventSessionInput(
+                    "Roundtable: Academic Integrity & AI Governance",
+                    "Keynote panel and open audience Q&A in Engineering Lecture Theater A.",
+                    FromSlt(baseSltDate.AddDays(13), new TimeOnly(9, 30)),
+                    FromSlt(baseSltDate.AddDays(13), new TimeOnly(11, 30)),
+                    bookings["demo-seed-br-18"].ConfirmedReservation!.Id)
+            ],
+            extraSessions: [],
+            bannerSpec: ("demo-ethics-forum-banner.png", "University AI Ethics and Policy Forum banner", (17, 24, 39), (79, 70, 229), (165, 180, 252)),
+            manifest: manifest,
+            cancellationToken: cancellationToken);
+
+        return eventIdsByKey;
     }
 
-    private static async Task EnsureSingleEventAsync(
+    private static (DateTime? OpensAtUtc, DateTime? ClosesAtUtc) ComputeDemoRegistrationWindow(
+        string admissionMode,
+        DateTime? firstSessionStartUtc)
+    {
+        if (string.Equals(admissionMode, EventAdmissionMode.Open, StringComparison.Ordinal) || !firstSessionStartUtc.HasValue)
+        {
+            return (null, null);
+        }
+
+        var firstStart = DateTime.SpecifyKind(firstSessionStartUtc.Value, DateTimeKind.Utc);
+        var closesAt = DateTime.SpecifyKind(firstStart.AddHours(-1), DateTimeKind.Utc);
+        var twoDaysAgo = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(-2), DateTimeKind.Utc);
+        var sevenDaysBeforeClose = DateTime.SpecifyKind(closesAt.AddDays(-7), DateTimeKind.Utc);
+        var opensAt = twoDaysAgo < sevenDaysBeforeClose ? twoDaysAgo : sevenDaysBeforeClose;
+        return (opensAt, closesAt);
+    }
+
+    private static async Task<Guid> EnsureSingleEventAsync(
         CampusVenueDbContext dbContext,
         EventManagementService eventManagementService,
         EventSessionService eventSessionService,
@@ -1692,6 +1778,8 @@ internal static class DemoDataSeeder
         string description,
         string category,
         string organizingUnit,
+        string admissionMode,
+        int? maxRegistrationCapacity,
         bool publish,
         IReadOnlyList<CreateEventSessionInput> initialSessions,
         IReadOnlyList<AddEventSessionRequest> extraSessions,
@@ -1707,9 +1795,51 @@ internal static class DemoDataSeeder
         if (existingLink != null)
         {
             eventId = existingLink.EventId;
+
+            var existingEvent = await dbContext.Events
+                .Include(e => e.Sessions)
+                .AsNoTracking()
+                .FirstAsync(e => e.Id == eventId, cancellationToken);
+
+            var hasRegistrations = await dbContext.EventRegistrations
+                .AsNoTracking()
+                .AnyAsync(r => r.EventId == eventId, cancellationToken);
+
+            // Idempotently upgrade pre-existing Phase 6 demo events from Open to their target Phase 7 admission configuration when safe
+            if (!hasRegistrations
+                && string.Equals(existingEvent.AdmissionMode, EventAdmissionMode.Open, StringComparison.Ordinal)
+                && !string.Equals(admissionMode, EventAdmissionMode.Open, StringComparison.Ordinal))
+            {
+                DateTime? firstStart = existingEvent.Sessions.Count > 0
+                    ? existingEvent.Sessions.Min(s => s.StartUtc)
+                    : null;
+                var (opensAt, closesAt) = ComputeDemoRegistrationWindow(admissionMode, firstStart);
+                var updateResult = await eventManagementService.UpdateEventAsync(
+                    eventId,
+                    new UpdateEventRequest(
+                        existingEvent.Title,
+                        existingEvent.Description,
+                        existingEvent.Category,
+                        existingEvent.OrganizingUnit,
+                        admissionMode,
+                        opensAt,
+                        closesAt,
+                        maxRegistrationCapacity),
+                    coordinatorPrincipal,
+                    cancellationToken);
+
+                if (updateResult.Status != EventOperationStatus.Success)
+                {
+                    throw new InvalidOperationException(
+                        $"Failed to update admission config for existing demo event '{title}': {updateResult.ErrorTitle} - {updateResult.ErrorDetail}");
+                }
+            }
         }
         else
         {
+            var firstStart = initialSessions.Count > 0 ? initialSessions.Min(s => s.StartUtc) : (DateTime?)null;
+            var (opensAt, closesAt) = ComputeDemoRegistrationWindow(admissionMode, firstStart);
+
             var createResult = await eventManagementService.CreateEventAsync(
                 new CreateEventRequest(
                     primaryReservationId,
@@ -1717,7 +1847,11 @@ internal static class DemoDataSeeder
                     description,
                     category,
                     organizingUnit,
-                    initialSessions),
+                    initialSessions,
+                    admissionMode,
+                    opensAt,
+                    closesAt,
+                    maxRegistrationCapacity),
                 coordinatorPrincipal,
                 cancellationToken);
 
@@ -1781,7 +1915,7 @@ internal static class DemoDataSeeder
             }
         }
 
-        // Track event, event_reservations, event_sessions, and banner storage key in manifest
+        // Track event, event_reservations, event_sessions, quota, and banner storage key in manifest
         var eventEntity = await dbContext.Events
             .AsNoTracking()
             .Include(e => e.Reservations)
@@ -1798,6 +1932,117 @@ internal static class DemoDataSeeder
             DemoDataManifest.AddDistinct(manifest.EventSessionIds, s.Id);
         }
         DemoDataManifest.AddDistinct(manifest.StorageKeys, eventEntity.BannerStorageKey);
+
+        var hasQuota = await dbContext.EventRegistrationQuotas
+            .AsNoTracking()
+            .AnyAsync(q => q.EventId == eventEntity.Id, cancellationToken);
+        if (hasQuota)
+        {
+            DemoDataManifest.AddDistinct(manifest.EventRegistrationQuotaIds, eventEntity.Id);
+        }
+
+        return eventEntity.Id;
+    }
+
+    private sealed record DemoRegistrationSeedSpec(
+        string EventKey,
+        string ParticipantEmail,
+        bool CancelAfterRegister
+    );
+
+    private static async Task EnsureRegistrationsAndTicketsAsync(
+        CampusVenueDbContext dbContext,
+        IUserClaimsPrincipalFactory<ApplicationUser> claimsFactory,
+        RegisterForEventService registerForEventService,
+        CancelRegistrationService cancelRegistrationService,
+        IReadOnlyDictionary<string, Guid> eventIdsByKey,
+        IReadOnlyDictionary<string, ApplicationUser> usersByEmail,
+        DemoDataManifest manifest,
+        CancellationToken cancellationToken)
+    {
+        var specs = new List<DemoRegistrationSeedSpec>
+        {
+            // Event 1 (GeneralAdmission, cap 45): 2 confirmed + valid tickets, 1 cancelled + revoked ticket
+            new("symposium", "participant@demo.campus.internal", false),
+            new("symposium", "coordinator.culture@demo.campus.internal", false),
+            new("symposium", "requester.student@demo.campus.internal", true),
+
+            // Event 2 (AssignedSeating, cap 180): 2 awaiting seat selection (no tickets yet)
+            new("cultural", "participant@demo.campus.internal", false),
+            new("cultural", "requester.student@demo.campus.internal", false),
+
+            // Event 6 (GeneralAdmission, cap 120): 1 confirmed + valid ticket (leaves participant@demo free to click Register live)
+            new("ethics-forum", "staff.candidate@demo.campus.internal", false)
+        };
+
+        var principals = new Dictionary<string, ClaimsPrincipal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var email in specs.Select(s => s.ParticipantEmail).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            principals[email] = await claimsFactory.CreateAsync(usersByEmail[email]);
+        }
+
+        foreach (var spec in specs)
+        {
+            var eventId = eventIdsByKey[spec.EventKey];
+            var user = usersByEmail[spec.ParticipantEmail];
+
+            var existingReg = await dbContext.EventRegistrations
+                .AsNoTracking()
+                .Include(r => r.Ticket)
+                .OrderByDescending(r => r.RegisteredAtUtc)
+                .FirstOrDefaultAsync(r => r.EventId == eventId && r.ParticipantUserId == user.Id, cancellationToken);
+
+            Guid registrationId;
+            Guid? ticketId = null;
+
+            if (existingReg != null)
+            {
+                registrationId = existingReg.Id;
+                ticketId = existingReg.Ticket?.Id;
+            }
+            else
+            {
+                var regResult = await registerForEventService.RegisterAsync(
+                    eventId,
+                    principals[spec.ParticipantEmail],
+                    cancellationToken);
+
+                if (regResult.Status != RegistrationOperationStatus.Success || regResult.Registration == null)
+                {
+                    throw new InvalidOperationException(
+                        $"Failed to seed demo registration for '{spec.ParticipantEmail}' on '{spec.EventKey}': {regResult.ErrorTitle} - {regResult.ErrorDetail}");
+                }
+
+                registrationId = regResult.Registration.Id;
+
+                if (spec.CancelAfterRegister)
+                {
+                    var cancelResult = await cancelRegistrationService.CancelAsync(
+                        registrationId,
+                        principals[spec.ParticipantEmail],
+                        cancellationToken);
+
+                    if (cancelResult.Status != RegistrationOperationStatus.Success)
+                    {
+                        throw new InvalidOperationException(
+                            $"Failed to cancel demo registration for '{spec.ParticipantEmail}' on '{spec.EventKey}': {cancelResult.ErrorTitle} - {cancelResult.ErrorDetail}");
+                    }
+                }
+
+                var createdReg = await dbContext.EventRegistrations
+                    .AsNoTracking()
+                    .Include(r => r.Ticket)
+                    .FirstAsync(r => r.Id == registrationId, cancellationToken);
+                ticketId = createdReg.Ticket?.Id;
+            }
+
+            DemoDataManifest.AddDistinct(manifest.EventRegistrationIds, registrationId);
+            if (ticketId.HasValue)
+            {
+                DemoDataManifest.AddDistinct(manifest.EventTicketIds, ticketId.Value);
+            }
+            DemoDataManifest.AddDistinct(manifest.EventRegistrationQuotaIds, eventId);
+        }
     }
 
     private static DateTime FromSlt(DateOnly sltDate, TimeOnly sltTime)

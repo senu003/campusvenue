@@ -35,6 +35,9 @@ internal sealed class DemoDataManifest
     public List<Guid> EventIds { get; set; } = [];
     public List<Guid> EventReservationIds { get; set; } = [];
     public List<Guid> EventSessionIds { get; set; } = [];
+    public List<Guid> EventRegistrationQuotaIds { get; set; } = [];
+    public List<Guid> EventRegistrationIds { get; set; } = [];
+    public List<Guid> EventTicketIds { get; set; } = [];
     public List<string> StorageKeys { get; set; } = [];
 
     public static void AddDistinct(List<Guid> list, Guid id)

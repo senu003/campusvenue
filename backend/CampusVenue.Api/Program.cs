@@ -12,6 +12,13 @@ using CampusVenue.Api.Modules.Events.Features.Management;
 using CampusVenue.Api.Modules.Events.Features.PublicCatalog;
 using CampusVenue.Api.Modules.Events.Features.Sessions;
 using CampusVenue.Api.Modules.Events.Services;
+using CampusVenue.Api.Modules.Registrations.Features.Availability;
+using CampusVenue.Api.Modules.Registrations.Features.Cancel;
+using CampusVenue.Api.Modules.Registrations.Features.CoordinatorManagement;
+using CampusVenue.Api.Modules.Registrations.Features.MyRegistrations;
+using CampusVenue.Api.Modules.Registrations.Features.Register;
+using CampusVenue.Api.Modules.Registrations.Features.Tickets;
+using CampusVenue.Api.Modules.Registrations.Services;
 using CampusVenue.Api.Modules.Facilities.Features.Availability;
 using CampusVenue.Api.Modules.Facilities.Features.Buildings;
 using CampusVenue.Api.Modules.Facilities.Features.Calendar;
@@ -272,9 +279,21 @@ builder.Services.AddScoped<IConfirmedReservationLookupService, ConfirmedReservat
 
 // 16. Events Services
 builder.Services.AddScoped<EventsAuthorizationService>();
+builder.Services.AddScoped<IEventLookupService, EventLookupService>();
 builder.Services.AddScoped<EventManagementService>();
 builder.Services.AddScoped<EventSessionService>();
 builder.Services.AddScoped<PublicEventsService>();
+
+// 17. Registrations & Digital Tickets Services
+builder.Services.AddScoped<RegistrationsAuthorizationService>();
+builder.Services.AddScoped<IEventRegistrationQueryService, EventRegistrationQueryService>();
+builder.Services.AddSingleton<ITicketQrCodeService, TicketQrCodeService>();
+builder.Services.AddScoped<RegistrationAvailabilityService>();
+builder.Services.AddScoped<RegisterForEventService>();
+builder.Services.AddScoped<CancelRegistrationService>();
+builder.Services.AddScoped<MyRegistrationsService>();
+builder.Services.AddScoped<TicketService>();
+builder.Services.AddScoped<CoordinatorRegistrationsService>();
 
 var app = builder.Build();
 
@@ -360,6 +379,12 @@ app.MapEventManagementEndpoints();
 app.MapEventSessionEndpoints();
 app.MapEventBannerEndpoints();
 app.MapPublicEventsEndpoints();
+app.MapRegistrationAvailabilityEndpoints();
+app.MapRegisterForEventEndpoints();
+app.MapCancelRegistrationEndpoints();
+app.MapMyRegistrationsEndpoints();
+app.MapTicketEndpoints();
+app.MapCoordinatorRegistrationsEndpoints();
 
 app.Run();
 

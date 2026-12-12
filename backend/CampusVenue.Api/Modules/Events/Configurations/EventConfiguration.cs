@@ -14,6 +14,20 @@ public sealed class EventConfiguration : IEntityTypeConfiguration<Event>
                 "ck_events_status",
                 "status IN ('Draft', 'Published')");
             t.HasCheckConstraint(
+                "ck_events_admission_mode",
+                "admission_mode IN ('GeneralAdmission', 'AssignedSeating', 'Open')");
+            t.HasCheckConstraint(
+                "ck_events_registration_window",
+                "(registration_opens_at_utc IS NULL AND registration_closes_at_utc IS NULL) " +
+                "OR (registration_opens_at_utc IS NOT NULL AND registration_closes_at_utc IS NOT NULL AND registration_closes_at_utc > registration_opens_at_utc)");
+            t.HasCheckConstraint(
+                "ck_events_registration_capacity_positive",
+                "max_registration_capacity IS NULL OR max_registration_capacity > 0");
+            t.HasCheckConstraint(
+                "ck_events_admission_mode_config",
+                "(admission_mode = 'Open' AND max_registration_capacity IS NULL AND registration_opens_at_utc IS NULL AND registration_closes_at_utc IS NULL) " +
+                "OR (admission_mode IN ('GeneralAdmission', 'AssignedSeating') AND max_registration_capacity IS NOT NULL AND max_registration_capacity > 0 AND registration_opens_at_utc IS NOT NULL AND registration_closes_at_utc IS NOT NULL)");
+            t.HasCheckConstraint(
                 "ck_events_category",
                 "category IN ('Academic', 'Conference', 'Workshop', 'Seminar', 'Cultural', 'StudentClub', 'Sports', 'General')");
             t.HasCheckConstraint(
@@ -31,6 +45,10 @@ public sealed class EventConfiguration : IEntityTypeConfiguration<Event>
         b.Property(e => e.Category).HasColumnName("category").HasMaxLength(50).HasDefaultValue(EventCategory.General).IsRequired();
         b.Property(e => e.OrganizingUnit).HasColumnName("organizing_unit").HasMaxLength(200);
         b.Property(e => e.Status).HasColumnName("status").HasMaxLength(30).HasDefaultValue(EventStatus.Draft).IsRequired();
+        b.Property(e => e.AdmissionMode).HasColumnName("admission_mode").HasMaxLength(30).HasDefaultValue(EventAdmissionMode.Open).IsRequired();
+        b.Property(e => e.RegistrationOpensAtUtc).HasColumnName("registration_opens_at_utc").HasColumnType("timestamp with time zone");
+        b.Property(e => e.RegistrationClosesAtUtc).HasColumnName("registration_closes_at_utc").HasColumnType("timestamp with time zone");
+        b.Property(e => e.MaxRegistrationCapacity).HasColumnName("max_registration_capacity");
         b.Property(e => e.BannerStorageKey).HasColumnName("banner_storage_key").HasMaxLength(260);
         b.Property(e => e.BannerOriginalFileName).HasColumnName("banner_original_file_name").HasMaxLength(255);
         b.Property(e => e.BannerContentType).HasColumnName("banner_content_type").HasMaxLength(100);
