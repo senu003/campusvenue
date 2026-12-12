@@ -591,3 +591,60 @@ public static extern System.IntPtr SendMessageTimeout(
         # Best effort only; new terminals still pick up HKCU environment changes on launch.
     }
 }
+
+function Resolve-CampusVenueDevConnectionString {
+    if (-not [string]::IsNullOrWhiteSpace($env:ASPNETCORE_ENVIRONMENT) -and
+        $env:ASPNETCORE_ENVIRONMENT -ine 'Development') {
+        throw "Refusing to run demo data tooling when ASPNETCORE_ENVIRONMENT='$($env:ASPNETCORE_ENVIRONMENT)'. Only 'Development' is permitted."
+    }
+
+    $connStr = $null
+    $source = $null
+
+    if (-not [string]::IsNullOrWhiteSpace($env:ConnectionStrings__DefaultConnection)) {
+        $connStr = $env:ConnectionStrings__DefaultConnection
+        $source = 'Process environment (ConnectionStrings__DefaultConnection)'
+    }
+    else {
+        $dotEnvPath = Join-Path $script:CampusVenueRepoRoot '.env'
+        $envMap = Read-EnvFileMap -Path $dotEnvPath
+        if ($envMap.ContainsKey('ConnectionStrings__DefaultConnection') -and -not [string]::IsNullOrWhiteSpace($envMap['ConnectionStrings__DefaultConnection'])) {
+            $connStr = $envMap['ConnectionStrings__DefaultConnection']
+            $source = '.env'
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($connStr)) {
+        $appSettingsDevPath = Join-Path $script:CampusVenueRepoRoot 'backend\CampusVenue.Api\appsettings.Development.json'
+        if (Test-Path $appSettingsDevPath) {
+            $parsed = Get-Content $appSettingsDevPath -Raw | ConvertFrom-Json
+            if ($null -ne $parsed -and $null -ne $parsed.ConnectionStrings -and -not [string]::IsNullOrWhiteSpace($parsed.ConnectionStrings.DefaultConnection)) {
+                $connStr = [string]$parsed.ConnectionStrings.DefaultConnection
+                $source = 'appsettings.Development.json'
+            }
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($connStr)) {
+        throw 'Could not resolve ConnectionStrings__DefaultConnection from environment, .env, or appsettings.Development.json.'
+    }
+
+    $details = Get-ParsedConnectionStringDetails -ConnectionString $connStr
+    if ($details.Database -ieq $script:TestDatabaseName) {
+        throw "Refusing to run demo data tooling against isolated test database '$($script:TestDatabaseName)'. Only '$($script:DevDatabaseName)' is allowed."
+    }
+    if ($details.Database -cne $script:DevDatabaseName) {
+        throw "Refusing to run demo data tooling against database '$($details.Database)'. Only '$($script:DevDatabaseName)' is allowed."
+    }
+
+    $allowedHosts = @('localhost', '127.0.0.1', '::1', 'postgres', 'campusvenue-postgres')
+    if ($allowedHosts -notcontains $details.Host.ToLowerInvariant()) {
+        throw "Refusing to run demo data tooling against non-local host '$($details.Host)'."
+    }
+
+    return [pscustomobject]@{
+        ConnectionString = $connStr
+        Source           = $source
+        Details          = $details
+    }
+}

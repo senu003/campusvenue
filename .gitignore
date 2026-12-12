@@ -5,6 +5,7 @@
 .env.test
 .env.local
 .env.*.local
+.local/
 *.user
 *.suo
 *.userosscache

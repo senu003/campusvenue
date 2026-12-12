@@ -2,10 +2,16 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using CampusVenue.Api.Common;
 using CampusVenue.Api.Infrastructure.Data;
+using CampusVenue.Api.Infrastructure.Development;
 using CampusVenue.Api.Infrastructure.Email;
 using CampusVenue.Api.Infrastructure.Health;
 using CampusVenue.Api.Infrastructure.Middleware;
 using CampusVenue.Api.Infrastructure.Storage;
+using CampusVenue.Api.Modules.Events.Features.Banners;
+using CampusVenue.Api.Modules.Events.Features.Management;
+using CampusVenue.Api.Modules.Events.Features.PublicCatalog;
+using CampusVenue.Api.Modules.Events.Features.Sessions;
+using CampusVenue.Api.Modules.Events.Services;
 using CampusVenue.Api.Modules.Facilities.Features.Availability;
 using CampusVenue.Api.Modules.Facilities.Features.Buildings;
 using CampusVenue.Api.Modules.Facilities.Features.Calendar;
@@ -15,6 +21,7 @@ using CampusVenue.Api.Modules.Facilities.Features.Recommendations;
 using CampusVenue.Api.Modules.Facilities.Features.Venues;
 using CampusVenue.Api.Modules.Facilities.Services;
 using CampusVenue.Api.Modules.Reservations.Features.BookingRequests;
+using CampusVenue.Api.Modules.Reservations.Services;
 using CampusVenue.Api.Modules.Identity.Domain;
 using CampusVenue.Api.Modules.Identity.Features.Auth;
 using CampusVenue.Api.Modules.Identity.Features.ChangePassword;
@@ -253,6 +260,7 @@ builder.Services.AddSingleton<IMediaStorage>(sp =>
     return ActivatorUtilities.CreateInstance<LocalFileMediaStorage>(sp);
 });
 builder.Services.AddScoped<MediaDeletionService>();
+builder.Services.AddScoped<IMediaDeletionService>(sp => sp.GetRequiredService<MediaDeletionService>());
 builder.Services.AddHostedService<PendingMediaDeletionWorker>();
 builder.Services.AddScoped<AvailabilityService>();
 builder.Services.AddScoped<FacilitiesAuthorizationService>();
@@ -260,6 +268,13 @@ builder.Services.AddScoped<VenueRecommendationService>();
 
 // 15. Reservations Services
 builder.Services.AddScoped<BookingConfirmationService>();
+builder.Services.AddScoped<IConfirmedReservationLookupService, ConfirmedReservationLookupService>();
+
+// 16. Events Services
+builder.Services.AddScoped<EventsAuthorizationService>();
+builder.Services.AddScoped<EventManagementService>();
+builder.Services.AddScoped<EventSessionService>();
+builder.Services.AddScoped<PublicEventsService>();
 
 var app = builder.Build();
 
@@ -283,6 +298,12 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
+
+// Explicit development-only demo data CLI (--seed-demo-data / --clean-demo-data); exits immediately before any startup seeders or server start.
+if (await DemoDataCliHandler.TryExecuteAsync(app.Services, app.Environment, args, app.Configuration, app.Logger))
+{
+    return;
+}
 
 // Seed default institutional roles if not present
 await IdentityRoleSeeder.SeedRolesAsync(app.Services);
@@ -335,6 +356,10 @@ app.MapCalendarEndpoints();
 app.MapAvailabilityEndpoints();
 app.MapVenueRecommendationEndpoints();
 app.MapBookingRequestEndpoints();
+app.MapEventManagementEndpoints();
+app.MapEventSessionEndpoints();
+app.MapEventBannerEndpoints();
+app.MapPublicEventsEndpoints();
 
 app.Run();
 

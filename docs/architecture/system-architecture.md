@@ -71,6 +71,7 @@ flowchart TB
     SPA -->|"HTTPS / REST (JSON) + WSS (SignalR)"| API
     Modules -->|"EF Core 10 / Npgsql (DbContext)"| PG
     MOD_FAC -->|"Streams verified venue media binaries"| OBJ
+    MOD_EVT -->|"Streams verified event banner binaries"| OBJ
 ```
 
 ---
@@ -122,7 +123,9 @@ erDiagram
 
     ORGANIZATION ||--o{ RESERVATION : requests
     SPACE ||--o{ RESERVATION : booked_for
-    RESERVATION ||--o| EVENT_SESSION : satisfies_schedule
+    RESERVATION ||--o| EVENT_RESERVATION : claimed_by
+    EVENT ||--o{ EVENT_RESERVATION : backs_schedule
+    EVENT_RESERVATION ||--o{ EVENT_SESSION : hosts
 
     EVENT ||--o{ EVENT_SESSION : divided_into
     EVENT_SESSION ||--o{ SEAT_HOLD : temporarily_locks

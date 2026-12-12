@@ -1,3 +1,4 @@
+using CampusVenue.Api.Modules.Events.Domain;
 using CampusVenue.Api.Modules.Facilities.Domain;
 using CampusVenue.Api.Modules.Identity.Domain;
 using CampusVenue.Api.Modules.Reservations.Domain;
@@ -33,6 +34,9 @@ public class CampusVenueDbContext : IdentityDbContext<ApplicationUser, Applicati
     public DbSet<VenueBookingRequest> VenueBookingRequests => Set<VenueBookingRequest>();
     public DbSet<BookingNotification> BookingNotifications => Set<BookingNotification>();
     public DbSet<ConfirmedReservation> ConfirmedReservations => Set<ConfirmedReservation>();
+    public DbSet<Event> Events => Set<Event>();
+    public DbSet<EventReservation> EventReservations => Set<EventReservation>();
+    public DbSet<EventSession> EventSessions => Set<EventSession>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

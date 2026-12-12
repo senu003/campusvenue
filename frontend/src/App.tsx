@@ -31,8 +31,9 @@ import { ResetPasswordForm } from './features/auth/ResetPasswordForm';
 import { DevMailbox } from './features/auth/DevMailbox';
 import { UsersScreen } from './features/users/UsersScreen';
 import { VenuesScreen } from './features/venues/VenuesScreen';
+import { EventsScreen } from './features/events/EventsScreen';
 
-type ActiveTab = 'overview' | 'auth' | 'mailbox' | 'users' | 'venues';
+type ActiveTab = 'overview' | 'auth' | 'mailbox' | 'users' | 'venues' | 'events';
 type AuthSubView = 'login' | 'register' | 'confirmation-notice' | 'verify' | 'forgot-password' | 'reset-password';
 
 function parseInitialAuthParams(): {
@@ -97,6 +98,17 @@ function parseInitialAuthParams(): {
   if (tab === 'venues') {
     return {
       activeTab: 'venues',
+      authSubView: 'login',
+      verifyUserId: '',
+      verifyToken: '',
+      resetUserId: '',
+      resetToken: '',
+    };
+  }
+
+  if (tab === 'events') {
+    return {
+      activeTab: 'events',
       authSubView: 'login',
       verifyUserId: '',
       verifyToken: '',
@@ -190,6 +202,7 @@ const CampusVenueContent: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialAuth.activeTab);
   const [authSubView, setAuthSubView] = useState<AuthSubView>(initialAuth.authSubView);
+  const [preselectedEventReservationId, setPreselectedEventReservationId] = useState<string | null>(null);
 
   const [registeredEmail, setRegisteredEmail] = useState<string>('');
   const [loginSuccessMessage, setLoginSuccessMessage] = useState<string | null>(null);
@@ -345,7 +358,18 @@ const CampusVenueContent: React.FC = () => {
                   }`}
               >
                 <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Venues & Availability</span>
+                <span>Venues &amp; Availability</span>
+              </button>
+              <button
+                data-testid="nav-events-tab"
+                onClick={() => setActiveTab('events')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition cursor-pointer flex items-center space-x-1.5 ${activeTab === 'events'
+                  ? 'bg-white text-indigo-700 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Events &amp; Calendar</span>
               </button>
               {canAccessUsers && (
                 <button
@@ -422,7 +446,19 @@ const CampusVenueContent: React.FC = () => {
           </section>
         ) : activeTab === 'venues' ? (
           <section aria-label="Venue Catalog & Verified Availability">
-            <VenuesScreen />
+            <VenuesScreen
+              onCreateEventFromReservation={(confirmedReservationId) => {
+                setPreselectedEventReservationId(confirmedReservationId);
+                setActiveTab('events');
+              }}
+            />
+          </section>
+        ) : activeTab === 'events' ? (
+          <section aria-label="Campus Events & Calendar">
+            <EventsScreen
+              preselectedReservationId={preselectedEventReservationId}
+              onClearPreselectedReservation={() => setPreselectedEventReservationId(null)}
+            />
           </section>
         ) : activeTab === 'users' ? (
           <section aria-label="Institutional User Directory">

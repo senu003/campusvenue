@@ -26,7 +26,7 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
 | **Phase 3** | **Availability Calendar & Constraints** | **Core Delivered via Phase 1C.1 & 1C.3 (Recurring Rules Deferred)** | Timetable blockouts, setup/teardown buffers, maintenance windows, and `[Start - Setup, End + Cleanup)` interval math delivered & verified in Phase 1C.1 & 1C.3; recurring semester block rules remain unimplemented |
 | **Phase 4** | **Coordinator Space Requests & Approvals** | **Delivered via Phase 1C.2 & 1C.3 (Live Push/SMTP in Phase 10)** | Booking request workflow, approval state machine, segregation of duties, transactional `BookingNotification` outbox (`DevMailboxService`), and GiST overlap prevention delivered & verified in Phase 1C.2 & 1C.3; SignalR & external SMTP remain planned for Phase 10 |
 | **Phase 5** | **Explainable Venue Recommendations** | **Completed & Verified** | Deterministic rule-based filtering & 100-point ranking engine (`POST /api/venues/recommendations`), reusing `AvailabilityService` and `FacilitiesAuthorizationService`, capacity/equipment/accessibility matching, explainable score breakdowns & rejection reasons, and React `VenueRecommendationsPanel` |
-| **Phase 6** | Event Creation & Publication | *Planned* | Event lifecycle, multi-session management, public calendar, banners, draft/publish states |
+| **Phase 6** | **Event Creation & Publication** | **Completed & Verified** | `Events` module (`Event`, `EventReservation`, `EventSession`), multi-session schedules bounded inside confirmed reservations (`ex_event_sessions_reservation_range`), coordinator ownership & MFA-admin governance, Draft/Published lifecycle, banner storage via `IMediaStorage`, public catalog/calendar API, and React `EventsScreen` |
 | **Phase 7** | Participant Registration & Admission Modes | *Planned* | Assigned seating vs General Admission vs No Registration, participant tickets, QR codes |
 | **Phase 8** | Interactive 2D Hall Layout Editor | *Planned* | Canvas/SVG layout builder, seat tiers, sections, rows, layout versioning |
 | **Phase 9** | Concurrent-Safe Seat Reservation & Allocation | *Planned* | High-concurrency seat locking, 10-minute holds, ACID transactions, double-booking prevention |
@@ -339,4 +339,21 @@ This document defines the complete multi-phase roadmap for CampusVenue, from Pha
 
 ---
 
-*(Phases 6 through 13 continue as defined in the master roadmap).*
+### Phase 6 — Event Creation & Publication (Completed & Verified)
+- **Business Objective**: Enable event coordinators (and MFA-verified university administrators) to create multi-session campus events strictly from existing `ConfirmedReservation`s without duplicating venue availability logic, manage event banners via the existing `IMediaStorage` abstraction, control `Draft`/`Published` lifecycle states, and publish events to an anonymous-accessible public campus listing and calendar without exposing coordinator PII or internal booking details.
+- **Vertical Slice Scope**:
+  - **Backend**:
+    - Inter-module contract `IConfirmedReservationLookupService` / `ConfirmedReservationLookupService` in `Modules/Reservations/Services/` exposing read-only confirmed reservation projections across module boundaries.
+    - Shared storage validation & outbox interfaces in `Infrastructure/Storage/`: `ImageUploadValidator` (extracted from `ImageValidationHelper` without duplicating magic-byte/dimension checks) and `IMediaDeletionService` (implemented by `MediaDeletionService`).
+    - Dedicated `Events` module (`Modules/Events/`): `Event`, `EventReservation`, `EventSession`, `EventStatus` (`Draft`, `Published`), `EventCategory` (`Academic`, `Conference`, `Workshop`, `Seminar`, `Cultural`, `StudentClub`, `Sports`, `General`), EF Core configurations (`EventConfiguration`, `EventReservationConfiguration`, `EventSessionConfiguration`), `EventsAuthorizationService`, `EventValidationHelper`, `EventMappingHelpers`, `EventManagementService`/`Endpoints`, `EventSessionService`/`Endpoints`, `EventBannerEndpoints`, and `PublicEventsService`/`Endpoints`.
+    - Forward-only EF Core migration `20261212072815_AddEventsAndSessions` adding `events`, `event_reservations` (unique constraint `ux_event_reservations_confirmed_reservation_id`), and `event_sessions` (composite FK + PostgreSQL `btree_gist` exclusion constraint `ex_event_sessions_reservation_range`).
+  - **Frontend**:
+    - Dedicated `frontend/src/features/events/` slice: `types.ts`, `api.ts`, `eventUtils.ts`, `PublicEventsCalendar.tsx` (list & UTC monthly calendar grid views, filters, pagination), `EventDetailModal.tsx`, `EventBannerManager.tsx`, `CreateEventModal.tsx`, `EventManagementPanel.tsx`, and `EventsScreen.tsx`.
+    - Wired **Events & Calendar** tab into `App.tsx` (`?tab=events`) and added optional **Create / Manage Event** handoff on confirmed reservations in `VenuesScreen.tsx`.
+  - **Tests & Verification**:
+    - Unit tests in `EventValidationTests.cs` + PostgreSQL integration tests in `EventManagementIntegrationTests.cs` and `EventBannerAndPublicCatalogIntegrationTests.cs`.
+    - Frontend component tests in `EventsScreen.test.tsx` + Release build, `tsc --noEmit`, ESLint, Vitest, Vite production build, and `docker compose config --quiet`.
+
+---
+
+*(Phases 7 through 13 continue as defined in the master roadmap).*
