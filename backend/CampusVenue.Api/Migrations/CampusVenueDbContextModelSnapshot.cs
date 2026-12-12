@@ -25,6 +25,228 @@ namespace CampusVenue.Api.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.Event", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BannerAltText")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("banner_alt_text");
+
+                    b.Property<string>("BannerContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("banner_content_type");
+
+                    b.Property<int?>("BannerHeight")
+                        .HasColumnType("integer")
+                        .HasColumnName("banner_height");
+
+                    b.Property<string>("BannerOriginalFileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("banner_original_file_name");
+
+                    b.Property<long?>("BannerSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("banner_size_bytes");
+
+                    b.Property<string>("BannerStorageKey")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("banner_storage_key");
+
+                    b.Property<int?>("BannerWidth")
+                        .HasColumnType("integer")
+                        .HasColumnName("banner_width");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("General")
+                        .HasColumnName("category");
+
+                    b.Property<Guid>("CoordinatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("coordinator_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("OrganizingUnit")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("organizing_unit");
+
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Draft")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_events");
+
+                    b.HasIndex("BannerStorageKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_events_banner_storage_key")
+                        .HasFilter("banner_storage_key IS NOT NULL");
+
+                    b.HasIndex("Category")
+                        .HasDatabaseName("ix_events_category");
+
+                    b.HasIndex("CoordinatorId")
+                        .HasDatabaseName("ix_events_coordinator_id");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("ix_events_created_by_user_id");
+
+                    b.HasIndex("Status", "PublishedAtUtc")
+                        .HasDatabaseName("ix_events_status_published_at_utc");
+
+                    b.ToTable("events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_events_banner_consistency", "(banner_storage_key IS NULL AND banner_original_file_name IS NULL AND banner_content_type IS NULL AND banner_size_bytes IS NULL AND banner_width IS NULL AND banner_height IS NULL) OR (banner_storage_key IS NOT NULL AND banner_original_file_name IS NOT NULL AND banner_content_type IS NOT NULL AND banner_size_bytes > 0 AND banner_width > 0 AND banner_height > 0)");
+
+                            t.HasCheckConstraint("ck_events_category", "category IN ('Academic', 'Conference', 'Workshop', 'Seminar', 'Cultural', 'StudentClub', 'Sports', 'General')");
+
+                            t.HasCheckConstraint("ck_events_status", "status IN ('Draft', 'Published')");
+                        });
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.EventReservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AttachedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attached_at_utc");
+
+                    b.Property<Guid>("ConfirmedReservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_reservation_id");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_event_reservations");
+
+                    b.HasAlternateKey("EventId", "ConfirmedReservationId")
+                        .HasName("ux_event_reservations_event_reservation");
+
+                    b.HasIndex("ConfirmedReservationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_event_reservations_confirmed_reservation_id");
+
+                    b.ToTable("event_reservations", (string)null);
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.EventSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ConfirmedReservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_reservation_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_utc");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<NpgsqlRange<DateTime>>("SessionRange")
+                        .HasColumnType("tstzrange")
+                        .HasColumnName("session_range");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_utc");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_event_sessions");
+
+                    b.HasIndex("ConfirmedReservationId")
+                        .HasDatabaseName("ix_event_sessions_confirmed_reservation_id");
+
+                    b.HasIndex("EventId", "ConfirmedReservationId")
+                        .HasDatabaseName("ix_event_sessions_event_id_confirmed_reservation_id");
+
+                    b.HasIndex("StartUtc", "EndUtc")
+                        .HasDatabaseName("ix_event_sessions_start_utc_end_utc");
+
+                    b.HasIndex("EventId", "StartUtc", "EndUtc")
+                        .HasDatabaseName("ix_event_sessions_event_id_start_utc");
+
+                    b.ToTable("event_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_event_sessions_dates", "end_utc > start_utc");
+
+                            t.HasCheckConstraint("ck_event_sessions_range_bounds", "lower(session_range) = start_utc AND upper(session_range) = end_utc AND lower_inc(session_range) AND NOT upper_inc(session_range)");
+                        });
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.AccessibilityFeature", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1254,6 +1476,79 @@ namespace CampusVenue.Api.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.Event", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Identity.Domain.ApplicationUser", "Coordinator")
+                        .WithMany()
+                        .HasForeignKey("CoordinatorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_events_users_coordinator_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Identity.Domain.ApplicationUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_events_users_created_by_user_id");
+
+                    b.Navigation("Coordinator");
+
+                    b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.EventReservation", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Reservations.Domain.ConfirmedReservation", "ConfirmedReservation")
+                        .WithMany()
+                        .HasForeignKey("ConfirmedReservationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_reservations_confirmed_reservations_confirmed_reservation_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Events.Domain.Event", "Event")
+                        .WithMany("Reservations")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_reservations_events_event_id");
+
+                    b.Navigation("ConfirmedReservation");
+
+                    b.Navigation("Event");
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.EventSession", b =>
+                {
+                    b.HasOne("CampusVenue.Api.Modules.Reservations.Domain.ConfirmedReservation", "ConfirmedReservation")
+                        .WithMany()
+                        .HasForeignKey("ConfirmedReservationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_sessions_confirmed_reservations_confirmed_reservation_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Events.Domain.Event", "Event")
+                        .WithMany("Sessions")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_sessions_events_event_id");
+
+                    b.HasOne("CampusVenue.Api.Modules.Events.Domain.EventReservation", "EventReservation")
+                        .WithMany("Sessions")
+                        .HasForeignKey("EventId", "ConfirmedReservationId")
+                        .HasPrincipalKey("EventId", "ConfirmedReservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_sessions_event_reservations_event_id_confirmed_reservation_id");
+
+                    b.Navigation("ConfirmedReservation");
+
+                    b.Navigation("Event");
+
+                    b.Navigation("EventReservation");
+                });
+
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.Venue", b =>
                 {
                     b.HasOne("CampusVenue.Api.Modules.Facilities.Domain.Building", "Building")
@@ -1541,6 +1836,18 @@ namespace CampusVenue.Api.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.Event", b =>
+                {
+                    b.Navigation("Reservations");
+
+                    b.Navigation("Sessions");
+                });
+
+            modelBuilder.Entity("CampusVenue.Api.Modules.Events.Domain.EventReservation", b =>
+                {
+                    b.Navigation("Sessions");
                 });
 
             modelBuilder.Entity("CampusVenue.Api.Modules.Facilities.Domain.AccessibilityFeature", b =>

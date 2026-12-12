@@ -9,7 +9,7 @@ namespace CampusVenue.Api.Modules.Facilities.Features.Media;
 /// Manages durable deletion outbox records so failed storage object deletions are tracked,
 /// surfaced to administrators, and retried idempotently without blocking user requests.
 /// </summary>
-public sealed class MediaDeletionService
+public sealed class MediaDeletionService : IMediaDeletionService
 {
     private readonly CampusVenueDbContext _dbContext;
     private readonly IMediaStorage _mediaStorage;
@@ -40,6 +40,24 @@ public sealed class MediaDeletionService
             CreatedAtUtc = now,
             NextRetryAtUtc = now
         };
+    }
+
+    public async Task<Guid> QueueOutboxInCurrentTransactionAsync(
+        string storageKey,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await _dbContext.PendingMediaDeletions
+            .FirstOrDefaultAsync(p => p.StorageKey == storageKey, cancellationToken);
+
+        if (existing != null)
+        {
+            return existing.Id;
+        }
+
+        var entry = CreateOutboxEntry(storageKey, reason);
+        _dbContext.PendingMediaDeletions.Add(entry);
+        return entry.Id;
     }
 
     public async Task<bool> TryExecuteImmediateDeletionAsync(

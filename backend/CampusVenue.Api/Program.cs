@@ -15,6 +15,7 @@ using CampusVenue.Api.Modules.Facilities.Features.Recommendations;
 using CampusVenue.Api.Modules.Facilities.Features.Venues;
 using CampusVenue.Api.Modules.Facilities.Services;
 using CampusVenue.Api.Modules.Reservations.Features.BookingRequests;
+using CampusVenue.Api.Modules.Reservations.Services;
 using CampusVenue.Api.Modules.Identity.Domain;
 using CampusVenue.Api.Modules.Identity.Features.Auth;
 using CampusVenue.Api.Modules.Identity.Features.ChangePassword;
@@ -253,6 +254,7 @@ builder.Services.AddSingleton<IMediaStorage>(sp =>
     return ActivatorUtilities.CreateInstance<LocalFileMediaStorage>(sp);
 });
 builder.Services.AddScoped<MediaDeletionService>();
+builder.Services.AddScoped<IMediaDeletionService>(sp => sp.GetRequiredService<MediaDeletionService>());
 builder.Services.AddHostedService<PendingMediaDeletionWorker>();
 builder.Services.AddScoped<AvailabilityService>();
 builder.Services.AddScoped<FacilitiesAuthorizationService>();
@@ -260,6 +262,7 @@ builder.Services.AddScoped<VenueRecommendationService>();
 
 // 15. Reservations Services
 builder.Services.AddScoped<BookingConfirmationService>();
+builder.Services.AddScoped<IConfirmedReservationLookupService, ConfirmedReservationLookupService>();
 
 var app = builder.Build();
 
